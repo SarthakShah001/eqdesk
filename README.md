@@ -70,6 +70,23 @@ holdings stock, plus an index page):
   really in the data is adjusted out; history the source already adjusted is
   left alone; anything ambiguous shows up as a data gap.
 
+**Stage 4, portfolio** (`reports/portfolio/README.md`, plus a "Your position"
+section on each held stock's page and a short Portfolio section in the brief):
+
+- Kite holdings, positions and cash are stored every day, which builds a value
+  history Kite's API doesn't keep.
+- Value, invested amount, unrealised and day P&L, weights, sector exposure,
+  concentration, and the last year's volatility, beta and drawdown at today's
+  weights.
+- Upcoming results for your holdings with the rupees at stake (position value
+  times the options market's implied move).
+- With your Console tradebook imported (`eqdesk import-tradebook FILE`):
+  XIRR, the same cash flows run through the Nifty 50 for comparison,
+  first-in first-out tax lots with splits, bonuses and pre-2018
+  grandfathering, short- and long-term gains by financial year, a rough tax
+  figure, the long-term exemption left this year and which lots fit in it,
+  lots turning long-term soon, and estimated dividends received.
+
 These are my own features for my own use: no Seeking Alpha content, ratings or
 branding, and no scraping of NSE's website.
 
@@ -115,7 +132,25 @@ Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
 `eqdesk sync calendar|filings|news|instruments|prices|actions|fundamentals`,
 `eqdesk tag [--llm]`, `eqdesk implied-move`, `eqdesk brief [--no-llm]`,
 `eqdesk usage`, `eqdesk universe show [list]`, `eqdesk fundamentals SYMBOL`,
-`eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`.
+`eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`, `eqdesk portfolio [--no-sync]`.
+
+### Portfolio history from Console
+
+Kite's API only returns today's trades. For XIRR and tax lots, download the
+tradebook from Console (Reports > Tradebook, segment Equity, CSV; one file per
+financial year is fine) and import each file:
+
+```bash
+eqdesk import-tradebook ~/Downloads/tradebook-*.csv
+```
+
+Importing the same file twice adds nothing. Shares that never went through an
+exchange trade (IPO allotments, transfers in, gifts) go in a small CSV with
+columns `symbol,trade_date,trade_type,quantity,price` and
+`eqdesk import-tradebook --manual FILE`. The portfolio page lists any stock
+where the lots and Kite's holdings disagree, so you can see what's missing.
+The tax figures use the rates in `portfolio.tax` in settings and are a guide,
+not a tax computation.
 
 ### Check the live sources once
 
@@ -149,6 +184,7 @@ logged in that morning), add to `crontab -e`:
 | US CPI and jobs dates | FRED API | Free key |
 | RBI, FOMC, confirmed CPI dates | `config/macro_events.yaml` | You fill these from the official schedules |
 | Headlines | RSS feeds you add in settings | Headlines and links only; check each publisher's terms first |
+| Trades history | Console tradebook CSV you download | Imported, never fetched by the tool; equity segment only |
 | Daily candles | Kite historical API | Paid plan; 3 requests a second; current listings only (no delisted stocks) |
 | Index constituents | CSV you download from NSE Indices | Imported, never fetched by the tool |
 | Fundamentals | BSE results snapshot (free), more sources later | Shallow: 2 quarters + last FY per fetch; basis (standalone/consolidated) not stated |
@@ -177,7 +213,8 @@ src/eqdesk/
   desk/                       stage 1: calendar, filings, implied_move, news, brief
   datalayer/                  stage 2: prices, universe_import, actions, fundamentals, outcomes, adjust, run
   metrics.py                  returns, P/E, dividend yield, financial years (shared by pages and later grades)
-  pages/                      stage 3: stock pages and SVG charts
+  pages/                      stage 3 and 4: stock pages, the portfolio page, SVG charts
+  portfolio/                  stage 4: snapshots, tradebook import, tax lots, performance, tax
   doctor.py                   live self-check of every source
   llm.py                      structured Claude calls, usage logging
   cli.py                      eqdesk commands

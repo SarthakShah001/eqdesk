@@ -44,13 +44,24 @@ def sync_watchlist(conn: sqlite3.Connection, cfg: Config) -> list[str]:
     return syms
 
 
+def canonical_symbol(conn: sqlite3.Connection, symbol: str, isin: str | None = None) -> str:
+    """NSE symbol for a holding or trade. BSE symbols usually match NSE's; where they
+    don't, the ISIN finds the NSE row (one with an NSE instrument token wins)."""
+    symbol = (symbol or "").upper().strip()
+    if isin:
+        row = conn.execute("SELECT symbol FROM securities WHERE isin=? ORDER BY nse_token IS NULL, symbol LIMIT 1",
+                           (isin,)).fetchone()
+        if row:
+            return row[0]
+    return symbol
+
+
 def sync_holdings(conn: sqlite3.Connection, holdings: list[dict]) -> list[str]:
     syms = []
     for h in holdings:
-        sym = (h.get("tradingsymbol") or "").upper()
+        sym = canonical_symbol(conn, h.get("tradingsymbol") or "", h.get("isin"))
         if not sym:
             continue
-        # Holdings bought on BSE carry the BSE symbol; usually identical to NSE's.
         syms.append(sym)
         upsert_security(conn, sym, isin=h.get("isin"))
     set_members(conn, "holdings", syms)

@@ -58,6 +58,11 @@ def build(conn: sqlite3.Connection, cfg: Config, gaps: dict[str, str] | None = N
         lines += ["## What matters today", "", overview.strip(), "",
                   "_Written by an LLM from the items below; check the filings before acting._", ""]
 
+    # ---------------- portfolio (stage 4)
+    from ..pages.portfolio import brief_lines
+
+    lines += brief_lines(conn, cfg, today)
+
     # ---------------- events
     events = cal.upcoming(conn, today, until, universe)
     lines += [f"## Next {days} days", ""]

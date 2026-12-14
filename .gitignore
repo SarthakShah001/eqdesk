@@ -18,3 +18,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+
+# broker exports (trades, P&L) if saved inside the project
+tradebook*.csv
+*tradebook*.xlsx

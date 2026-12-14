@@ -7,6 +7,7 @@ Colours are the dataviz reference palette's first two categorical slots.
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from xml.sax.saxutils import escape
 
@@ -37,9 +38,19 @@ def _fmt(v: float) -> str:
     return f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}"
 
 
+def lakhs(v: float) -> str:
+    """Rupee axis labels the Indian way: 10.5 L, 1.2 Cr."""
+    if abs(v) >= 1e7:
+        return f"₹{v / 1e7:.2f} Cr"
+    if abs(v) >= 1e5:
+        return f"₹{v / 1e5:.1f} L"
+    return f"₹{v:,.0f}"
+
+
 def price_chart(series: list[tuple[str, float]], overlay: list[tuple[str, float]] | None,
                 title: str, width: int = 760, height: int = 300,
-                labels: tuple[str, str] = ("Close (split-adjusted)", "200-day average")) -> str:
+                labels: tuple[str, str] = ("Close (split-adjusted)", "200-day average"), fmt=None) -> str:
+    fmt = fmt or _fmt
     if len(series) < 2:
         return ""
     ml, mr, mt, mb = 64, 16, 44, 32
@@ -74,18 +85,51 @@ def price_chart(series: list[tuple[str, float]], overlay: list[tuple[str, float]
     for t in ticks:
         yy = y(t)
         out.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{ml + pw}" y2="{yy:.1f}" stroke="{GRID}" stroke-width="1"/>')
-        out.append(f'<text x="{ml - 8}" y="{yy + 4:.1f}" font-size="11" fill="{TEXT_2}" text-anchor="end">{_fmt(t)}</text>')
-    # x labels: first, middle, last
+        out.append(f'<text x="{ml - 8}" y="{yy + 4:.1f}" font-size="11" fill="{TEXT_2}" text-anchor="end">{fmt(t)}</text>')
+    # x labels: first, middle, last; day and month when the span is short
+    xfmt = "%d %b" if span_days < 180 else "%b %Y"
     for d in (series[0][0], series[len(series) // 2][0], series[-1][0]):
         anchor = "start" if d == series[0][0] else "end" if d == series[-1][0] else "middle"
         out.append(f'<text x="{x(d):.1f}" y="{height - 10}" font-size="11" fill="{TEXT_2}" text-anchor="{anchor}">'
-                   f'{date.fromisoformat(d).strftime("%b %Y")}</text>')
+                   f'{date.fromisoformat(d).strftime(xfmt)}</text>')
     if overlay:
         out.append(f'<path d="{path(overlay)}" fill="none" stroke="{SERIES[1]}" stroke-width="2" stroke-linejoin="round"/>')
     out.append(f'<path d="{path(series)}" fill="none" stroke="{SERIES[0]}" stroke-width="2" stroke-linejoin="round"/>')
     # end marker and last value in text ink
     ex, ey = x(series[-1][0]), y(series[-1][1])
     out.append(f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="4" fill="{SERIES[0]}" stroke="{SURFACE}" stroke-width="2"/>')
-    out.append(f'<text x="{ex - 8:.1f}" y="{ey - 9:.1f}" font-size="11" fill="{TEXT}" text-anchor="end">{_fmt(series[-1][1])}</text>')
+    out.append(f'<text x="{ex - 8:.1f}" y="{ey - 9:.1f}" font-size="11" fill="{TEXT}" text-anchor="end">{fmt(series[-1][1])}</text>')
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def hbar_chart(items: list[tuple[str, float]], title: str, width: int = 760, fmt=lambda v: f"{v * 100:.1f}%") -> str:
+    """Horizontal bars for one measure (e.g. sector weights), largest first, value printed at each bar end.
+
+    One series, so no legend; the category name sits beside each bar.
+    """
+    if not items:
+        return ""
+    row, bar, mt = 24, 14, 34
+    label_w = min(220, max(60, math.ceil(max(len(k) for k, _ in items) * 6.6) + 16))
+    ml, mr = label_w, 64
+    pw = width - ml - mr
+    height = mt + row * len(items) + 8
+    top = max(v for _, v in items) or 1
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
+           f'font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="{escape(title)}">',
+           f'<rect width="{width}" height="{height}" fill="{SURFACE}"/>',
+           f'<text x="8" y="18" font-size="13" font-weight="600" fill="{TEXT}">{escape(title)}</text>',
+           f'<line x1="{ml}" y1="{mt - 4}" x2="{ml}" y2="{height - 8}" stroke="{GRID}" stroke-width="1"/>']
+    for i, (k, v) in enumerate(items):
+        y0 = mt + i * row + (row - bar) / 2
+        w = max(v / top * pw, 2.0)
+        r = min(4.0, w / 2)
+        # square at the baseline, rounded at the data end
+        out.append(f'<path d="M{ml},{y0:.1f} h{w - r:.1f} a{r},{r} 0 0 1 {r},{r} v{bar - 2 * r:.1f} '
+                   f'a{r},{r} 0 0 1 {-r},{r} h{-(w - r):.1f} z" fill="{SERIES[0]}"/>')
+        lab = k if len(k) * 6.6 + 16 <= label_w else k[: int((label_w - 16) / 6.6) - 1] + "…"
+        out.append(f'<text x="{ml - 8}" y="{y0 + bar - 3:.1f}" font-size="11" fill="{TEXT}" text-anchor="end">{escape(lab)}</text>')
+        out.append(f'<text x="{ml + w + 6:.1f}" y="{y0 + bar - 3:.1f}" font-size="11" fill="{TEXT_2}">{escape(fmt(v))}</text>')
     out.append("</svg>")
     return "\n".join(out)

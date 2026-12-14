@@ -12,7 +12,11 @@ from . import actions, adjust, fundamentals, outcomes, prices
 
 def data_symbols(conn: sqlite3.Connection, cfg: Config) -> list[str]:
     lists = tuple(cfg.get("prices.lists", ["watchlist", "holdings"]) or ["watchlist", "holdings"])
-    return universe.members(conn, lists)
+    syms = universe.members(conn, lists)
+    # stocks you once traded: their splits, bonuses and dividends shape the tax lots
+    have = set(syms)
+    syms += [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM trades ORDER BY symbol") if r[0] not in have]
+    return syms
 
 
 def step_prices(conn, cfg, kite, gaps, symbols=None, full=False, progress=print):

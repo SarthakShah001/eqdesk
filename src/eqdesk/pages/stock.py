@@ -115,6 +115,8 @@ def build(conn: sqlite3.Connection, cfg: Config, symbol: str, today: date | None
     else:
         lines += ["No stored prices yet: run `eqdesk sync prices` (needs a Kite login).", ""]
 
+    lines += _position(conn, cfg, symbol, today)
+
     # ---------------- valuation
     lines += ["## Valuation", ""]
     pe = metrics.pe_now(conn, symbol, today)
@@ -212,6 +214,39 @@ def build(conn: sqlite3.Connection, cfg: Config, symbol: str, today: date | None
         lines.append("None above the noise threshold.")
     lines.append("")
     return "\n".join(lines).rstrip() + "\n", svg
+
+
+def _position(conn: sqlite3.Connection, cfg: Config, symbol: str, today: date) -> list[str]:
+    """Your holding, from the latest Kite snapshot and (if imported) the tradebook lots."""
+    from ..portfolio import lots as lots_mod
+    from ..portfolio import snapshot
+    from .portfolio import inr
+
+    d = snapshot.latest_date(conn)
+    h = conn.execute("SELECT * FROM holdings_snapshots WHERE date=? AND symbol=?", (d, symbol)).fetchone() if d else None
+    if not h:
+        return []
+    px = h["last_price"] or h["close_price"] or h["average_price"]
+    cost = (h["average_price"] or 0) * h["quantity"]
+    value = px * h["quantity"]
+    L = ["## Your position", "",
+         f"{h['quantity']:g} shares at an average {inr(h['average_price'], 2)}: worth {inr(value)}, "
+         f"{inr(value - cost)} ({_pct((value / cost - 1) * 100 if cost else None)}) unrealised, as of the "
+         f"{date.fromisoformat(d).strftime('%d %b')} session.", ""]
+    if conn.execute("SELECT 1 FROM trades WHERE symbol=? LIMIT 1", (symbol,)).fetchone():
+        book = lots_mod.replay(conn, cfg, today)
+        open_lots = book.lots.get(symbol, [])
+        if open_lots:
+            L += ["| Bought | Shares | Cost | Gain now | Long-term |", "|---|---:|---:|---:|---|"]
+            for l in open_lots:
+                lt = lots_mod.is_long_term(l.acquired, today)
+                when = "yes" if lt else f"from {lots_mod.long_term_from(l.acquired).strftime('%d %b %Y')}"
+                L.append(f"| {l.acquired}{' (bonus)' if l.origin == 'bonus' else ''} | {l.quantity:g} | "
+                         f"{inr(l.cost, 2)} | {inr((px - l.cost) * l.quantity)} | {when} |")
+            L.append("")
+        if abs(book.held(symbol) - h["quantity"]) > 1e-6:
+            L += [f"_The tradebook accounts for {book.held(symbol):g} of these shares; see the portfolio page._", ""]
+    return L
 
 
 def write(cfg: Config, symbol: str, md: str, svg: str) -> Path:

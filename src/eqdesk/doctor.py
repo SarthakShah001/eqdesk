@@ -76,6 +76,7 @@ class Doctor:
         self.check("kite: option depth (needs market hours)", self._kite_option_depth, "kite")
         self.check("kite: historical candles", self._kite_history, "kite")
         self.check("kite: holdings", self._kite_holdings, "kite")
+        self.check("kite: positions and cash", self._kite_positions, "kite")
         self.check("bse: announcements", self._bse_announcements, "bse")
         self.check("bse: attachment link opens", self._bse_attachment, "bse")
         self.check("bse: results calendar", self._bse_results, "bse")
@@ -153,7 +154,35 @@ class Doctor:
 
     def _kite_holdings(self):
         h = self.kite.holdings()
-        return "PASS", f"{len(h)} holdings (symbols not shown in this report)"
+        fields = sorted({k for row in h for k in row})
+        need = {"tradingsymbol", "quantity", "average_price", "last_price", "close_price", "isin"}
+        missing = sorted(need - set(fields))
+        # Which quantity does Kite's own P&L use? Tells whether T1 shares sit inside `quantity`.
+        basis = "no T1 shares to tell"
+        votes = {"quantity + t1_quantity": 0, "quantity": 0}
+        for r in h:
+            t1, q = float(r.get("t1_quantity") or 0), float(r.get("quantity") or 0)
+            diff = float(r.get("last_price") or 0) - float(r.get("average_price") or 0)
+            if t1 > 0 and abs(diff) > 0.01 and r.get("pnl") is not None:
+                with_t1, without = diff * (q + t1), diff * q
+                pnl = float(r["pnl"])
+                votes["quantity + t1_quantity" if abs(pnl - with_t1) < abs(pnl - without) else "quantity"] += 1
+        if any(votes.values()):
+            basis = max(votes, key=votes.get) + f" ({sum(votes.values())} holdings with T1 shares)"
+        detail = f"{len(h)} holdings (symbols not shown); Kite P&L basis: {basis}"
+        if missing:
+            return "WARN", detail + f"; missing fields {missing}"
+        if basis.startswith("quantity ("):
+            return "WARN", detail + "; eqdesk adds t1_quantity to quantity, so T1 shares may be counted twice"
+        return "PASS", detail
+
+    def _kite_positions(self):
+        p = self.kite.positions()
+        net = p.get("net", []) if isinstance(p, dict) else []
+        m = self.kite.margins("equity")
+        has_net = isinstance(m, dict) and "net" in m
+        return ("PASS" if has_net else "WARN"), (f"{len(net)} net positions; equity margins "
+                                                 + ("carry 'net'" if has_net else f"lack 'net' (keys {sorted(m)[:8]})"))
 
     # ------------------------------------------------------------ bse
 

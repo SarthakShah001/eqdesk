@@ -8,7 +8,8 @@ each stage plugs in, so the structure set up now doesn't need rework.
 | 1. Event desk | Done; not yet run against live data |
 | 2. Data layer | Prices, Nifty 500 snapshots, corporate actions, fundamentals store with the free BSE snapshot source, event outcomes: done. Deeper free fundamentals (XBRL): next |
 | 3. Stock pages | Done: pages, price adjustment for splits and bonuses, `eqdesk doctor` |
-| 4 to 8 | Not started |
+| 4. Portfolio | Done: snapshots, tradebook import, tax lots, XIRR vs Nifty, exposure, risk, page |
+| 5 to 8 | Not started |
 
 ## Conventions every stage follows
 
@@ -79,9 +80,29 @@ Next: P/B and EV/EBITDA once a balance-sheet source exists (XBRL).
 
 ## Stage 4: portfolio
 
-- `universe.sync_holdings` already pulls Kite holdings. Add a
-  `holdings_snapshots` table (daily), positions, and P&L and sector exposure
-  views in a `portfolio/` package.
+Done (`src/eqdesk/portfolio/`, `pages/portfolio.py`, migration 0004):
+
+- `snapshot.py`: holdings (Kite `quantity` + `t1_quantity`), net positions
+  and equity cash per session into `holdings_snapshots`,
+  `positions_snapshots` and `portfolio_daily`. A run before 09:15 IST is
+  filed under the previous session.
+- `trades.py`: Console tradebook import (header found past any preamble,
+  equity rows only, idempotent), plus a manual CSV for allotments and
+  transfers. BSE symbols map to NSE ones through the ISIN.
+- `lots.py`: FIFO replay with same-day intraday netting, splits (rescale),
+  bonuses (zero-cost lot), estimated dividends, 31 Jan 2018 grandfathering
+  (refused when it can't tell whether the stored price is split-adjusted),
+  and reconciliation against Kite's holdings.
+- `perf.py`: XIRR, the benchmark mirror, risk at today's weights, exposure.
+- `tax.py`: gains by financial year, a rough estimate with STCL set-off,
+  exemption left, FIFO-aware harvesting room, lots turning long-term.
+
+Not verified live: the reading of Kite's `quantity` and `t1_quantity` (the
+doctor compares Kite's own P&L against both readings), and the Console
+tradebook's exact columns (the importer takes several spellings).
+
+Next: mutual funds (Kite's Coin holdings API), a charges and STT model for
+net XIRR, and the dividend payment date rather than the ex-date.
 
 ## Stage 5: transcripts and analysis notes
 

@@ -20,6 +20,7 @@ from .datalayer import fundamentals as fund
 from .datalayer import outcomes as outc
 from .datalayer import run as data_run
 from .datalayer import universe_import
+from .portfolio import snapshot
 from .sources import bse as bse_src
 from .sources import kite as kite_src
 
@@ -47,8 +48,11 @@ def step_universe(conn, cfg, kite, gaps, force_instruments=False):
             except Exception as exc:
                 gaps["kite_instruments"] = f"failed: {exc}"
         try:
-            hs = universe.sync_holdings(conn, kite_src.holdings(kite))
-            print(f"holdings: {len(hs)} stocks")
+            raw = kite_src.holdings(kite)
+            hs = universe.sync_holdings(conn, raw)
+            on = snapshot.session_date(conn, benchmark=str(cfg.get("portfolio.benchmark", "NIFTY 50")))
+            tot = snapshot.store_holdings(conn, raw, on)
+            print(f"holdings: {len(hs)} stocks, value {tot['market_value']:,.0f} ({on} session)")
             gaps["kite_holdings"] = "ok"
         except Exception as exc:
             gaps["kite_holdings"] = f"failed: {exc} (using last known holdings)"
@@ -295,6 +299,7 @@ def cmd_daily(cfg: Config, args) -> int:
     data_run.step_adjust(conn, cfg, gaps)
     data_run.step_outcomes(conn, cfg, gaps)
     step_pages(conn, cfg, gaps)
+    step_portfolio(conn, cfg, kite, gaps)
     text = _render_brief(conn, cfg, gaps, use_llm=True, client=client)
     path = brief_mod.write(cfg, text)
     _print_gaps(gaps)
@@ -395,6 +400,79 @@ def cmd_pages(cfg: Config, args) -> int:
     return 0
 
 
+def step_portfolio(conn, cfg, kite, gaps):
+    from .pages import portfolio as page
+
+    if kite is not None:
+        on = snapshot.session_date(conn, benchmark=str(cfg.get("portfolio.benchmark", "NIFTY 50")))
+        snapshot.capture_extras(conn, kite, on, gaps)
+    try:
+        md, charts = page.build(conn, cfg)
+        path = page.write(cfg, md, charts)
+        print(f"portfolio page: {path}")
+    except Exception as exc:
+        gaps["portfolio_page"] = f"failed: {type(exc).__name__}: {exc}"
+
+
+def cmd_portfolio(cfg: Config, args) -> int:
+    from .pages import portfolio as page
+
+    conn = db.connect(cfg.db_path)
+    gaps: dict[str, str] = {}
+    kite = None
+    if not args.no_sync:
+        kite, why = _kite_or_reason(cfg)
+        if why:
+            gaps["kite"] = why + " (page built from the last snapshot)"
+        else:
+            step_universe(conn, cfg, kite, gaps)
+    step_portfolio(conn, cfg, kite, gaps)
+    g = page.gather(conn, cfg)
+    if g["holdings"]:
+        print(f"value {page.inr(g['value'])}, invested {page.inr(g['cost'])}, day {page.inr(g['day_change'])}")
+    if g.get("xirr") is not None:
+        m = g.get("mirror") or {}
+        bench = f", {g['benchmark']} on the same flows {m['xirr'] * 100:+.1f}%" if m.get("xirr") is not None else ""
+        print(f"XIRR {g['xirr'] * 100:+.1f}% a year (price only){bench}")
+    if g.get("fy_now"):
+        f = g["fy_now"]
+        print(f"{f.label}: short-term {page.inr(f.stcg)}, long-term {page.inr(f.ltcg)}, "
+              f"exemption left {page.inr(g['estimate']['exemption_left'])}")
+    _print_gaps(gaps)
+    return 0
+
+
+def cmd_import_tradebook(cfg: Config, args) -> int:
+    from .pages import portfolio as page
+    from .portfolio import trades
+
+    conn = db.connect(cfg.db_path)
+    source = "manual" if args.manual else "console_tradebook"
+    rc = 0
+    for f in args.files:
+        try:
+            st = trades.import_file(conn, Path(f), source=source)
+        except (OSError, ValueError) as exc:
+            print(f"{f}: not imported: {exc}", file=sys.stderr)
+            rc = 1
+            continue
+        span = f" from {st['first']} to {st['last']}" if st["first"] else ""
+        print(f"{f}: {st['added']} trades added, {st['duplicates']} already stored{span}"
+              + (f", {st['skipped_segment']} non-equity rows skipped" if st["skipped_segment"] else "")
+              + (f", {st['bad']} unreadable rows" if st["bad"] else ""))
+        for e in st["errors"]:
+            print(f"  {e}")
+    cov = trades.coverage(conn)
+    if cov:
+        print(f"stored: {cov['trades']} trades in {cov['symbols']} stocks, {cov['first']} to {cov['last']}")
+        g = page.gather(conn, cfg)
+        for r in g.get("reconcile", []):
+            print(f"  differs from Kite: {r['symbol']} lots {r['lots']:g}, Kite {r['kite']:g}")
+        for n in g["book"].notes[:10]:
+            print(f"  note: {n}")
+    return rc
+
+
 def cmd_doctor(cfg: Config, args) -> int:
     from . import doctor
 
@@ -456,6 +534,12 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("pages", help="write stock pages (default: watchlist and holdings)")
     pp.add_argument("symbols", nargs="*")
     sub.add_parser("doctor", help="check live data sources and write reports/doctor.md")
+    pf = sub.add_parser("portfolio", help="snapshot Kite holdings and write reports/portfolio/README.md")
+    pf.add_argument("--no-sync", action="store_true", help="build from stored snapshots only")
+    tb = sub.add_parser("import-tradebook", help="load Console tradebook CSVs (Reports > Tradebook)")
+    tb.add_argument("files", nargs="+")
+    tb.add_argument("--manual", action="store_true",
+                    help="a hand-made CSV (symbol, trade_date, trade_type, quantity, price) for IPO allotments or transfers")
     op = sub.add_parser("outcomes", help="implied versus realised move for past events")
     op.add_argument("--limit", type=int, default=30)
     args = p.parse_args(argv)
@@ -466,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         "implied-move": cmd_implied, "calendar": cmd_calendar, "brief": cmd_brief, "daily": cmd_daily,
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
+        "portfolio": cmd_portfolio, "import-tradebook": cmd_import_tradebook,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

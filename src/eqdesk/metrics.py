@@ -149,14 +149,22 @@ def dividend_yield(conn: sqlite3.Connection, symbol: str, as_of: date | None = N
     return {"dps_12m": total, "yield_pct": total / px[1] * 100 if total else 0.0, "count": len(rows)}
 
 
+def fy_label(d: date) -> str:
+    """Indian financial year (April to March) containing d, e.g. FY25-26."""
+    fy_end = d.year + 1 if d.month >= 4 else d.year
+    return f"FY{str(fy_end - 1)[2:]}-{str(fy_end)[2:]}"
+
+
+def fy_start(d: date) -> date:
+    return date(d.year if d.month >= 4 else d.year - 1, 4, 1)
+
+
 def dividends_by_fy(conn: sqlite3.Connection, symbol: str, years: int = 6) -> list[tuple[str, float]]:
     """Dividend per share by Indian financial year (April to March), by ex-date."""
     totals: dict[str, float] = {}
     for r in conn.execute("SELECT ex_date, amount FROM corporate_actions WHERE symbol=? AND kind='dividend' "
                           "AND amount IS NOT NULL", (symbol,)):
-        d = date.fromisoformat(r["ex_date"])
-        fy_end = d.year + 1 if d.month >= 4 else d.year
-        key = f"FY{str(fy_end - 1)[2:]}-{str(fy_end)[2:]}"
+        key = fy_label(date.fromisoformat(r["ex_date"]))
         totals[key] = totals.get(key, 0.0) + r["amount"]
     return sorted(totals.items())[-years:]
 

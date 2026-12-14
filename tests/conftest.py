@@ -97,8 +97,17 @@ class FakeKite:
         return {"user_id": "AB1234", "exchanges": ["NSE", "BSE", "NFO"]}
 
     def holdings(self):
-        return [{"tradingsymbol": "ICICIBANK", "exchange": "NSE", "isin": "INE090A01021", "quantity": 10,
-                 "average_price": 1100.0}]
+        return [{"tradingsymbol": "ICICIBANK", "exchange": "NSE", "isin": "INE090A01021", "quantity": 8,
+                 "t1_quantity": 2, "collateral_quantity": 0, "average_price": 1100.0, "last_price": 1250.0,
+                 "close_price": 1240.0, "pnl": 1500.0, "day_change_percentage": 0.806}]
+
+    def positions(self):
+        return {"net": [{"tradingsymbol": "NIFTY24DEC24000CE", "exchange": "NFO", "product": "NRML", "quantity": 75,
+                         "average_price": 120.0, "last_price": 131.0, "pnl": 825.0, "realised": 0.0,
+                         "unrealised": 825.0, "m2m": 825.0}], "day": []}
+
+    def margins(self, segment=None):
+        return {"net": 50000.0, "available": {"cash": 50000.0}}
 
 
 class FakeBSE:
