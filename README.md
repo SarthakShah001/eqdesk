@@ -56,6 +56,20 @@ filings. It follows the eight-stage build plan (status in `docs/ROADMAP.md`).
   expiry, next to the implied move captured before it. Shown in the brief
   for upcoming events of the same kind.
 
+**Stage 3, stock pages** (`reports/stocks/SYMBOL.md`, one per watchlist and
+holdings stock, plus an index page):
+
+- Price chart (split- and bonus-adjusted close with its 200-day average),
+  52-week range, returns against the Nifty 50.
+- Valuation: P/E on trailing four quarters, where it sits in its own history,
+  the sector median among stored peers, dividend yield.
+- Quarterly and annual results with profit growth, dividends by financial
+  year, corporate actions, upcoming events with implied moves, how past
+  results moved the stock, and recent filings above the noise threshold.
+- Splits and bonuses are checked against the stored candles: a jump that's
+  really in the data is adjusted out; history the source already adjusted is
+  left alone; anything ambiguous shows up as a data gap.
+
 These are my own features for my own use: no Seeking Alpha content, ratings or
 branding, and no scraping of NSE's website.
 
@@ -101,7 +115,23 @@ Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
 `eqdesk sync calendar|filings|news|instruments|prices|actions|fundamentals`,
 `eqdesk tag [--llm]`, `eqdesk implied-move`, `eqdesk brief [--no-llm]`,
 `eqdesk usage`, `eqdesk universe show [list]`, `eqdesk fundamentals SYMBOL`,
-`eqdesk outcomes`.
+`eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`.
+
+### Check the live sources once
+
+Everything here was built and tested offline against fake Kite and BSE
+clients. After your first `eqdesk login`, run:
+
+```bash
+eqdesk doctor       # writes reports/doctor.md
+```
+
+It checks each live call the tool relies on (Kite session, instruments, the
+BSE scrip-code mapping, quotes, option depth, candles, holdings; BSE
+announcements, attachment links, results calendar, action history, results
+snapshot; FRED; split adjustment of stored candles) and writes a PASS/WARN/FAIL
+table. The report holds no keys, tokens or holdings symbols, so you can share
+it to get anything that fails fixed.
 
 To run the evening brief automatically at 18:30 on weekdays (after you've
 logged in that morning), add to `crontab -e`:
@@ -145,7 +175,10 @@ src/eqdesk/
   universe.py                 watchlist + holdings, NSE symbol <-> BSE code
   sources/                    kite, bse, macro (yaml/rule/FRED), rss
   desk/                       stage 1: calendar, filings, implied_move, news, brief
-  datalayer/                  stage 2: prices, universe_import, actions, fundamentals, outcomes, run
+  datalayer/                  stage 2: prices, universe_import, actions, fundamentals, outcomes, adjust, run
+  metrics.py                  returns, P/E, dividend yield, financial years (shared by pages and later grades)
+  pages/                      stage 3: stock pages and SVG charts
+  doctor.py                   live self-check of every source
   llm.py                      structured Claude calls, usage logging
   cli.py                      eqdesk commands
 tests/                        offline tests with fake Kite and BSE clients

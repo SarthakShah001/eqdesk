@@ -20,7 +20,7 @@ CLI `eqdesk`.
 - Schema: add `src/eqdesk/migrations/000N_<stage>.sql`; never edit one that
   has been merged to main (the user's DB has applied it).
 - Sources in `src/eqdesk/sources/`, features in a package per stage
-  (`desk/` = stage 1, `datalayer/` = stage 2). Clients are passed in so tests
+  (`desk/` = stage 1, `datalayer/` = stage 2, `pages/` = stage 3). Clients are passed in so tests
   use fakes (`tests/conftest.py`: FakeKite, FakeBSE).
 - Wrap source pulls in `db.sync_run` or record problems in `gaps`; the brief's
   "Data gaps" section must show what failed. Use `db.mark_fetched` /

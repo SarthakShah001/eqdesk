@@ -7,7 +7,8 @@ each stage plugs in, so the structure set up now doesn't need rework.
 |---|---|
 | 1. Event desk | Done; not yet run against live data |
 | 2. Data layer | Prices, Nifty 500 snapshots, corporate actions, fundamentals store with the free BSE snapshot source, event outcomes: done. Deeper free fundamentals (XBRL): next |
-| 3 to 8 | Not started |
+| 3. Stock pages | Done: pages, price adjustment for splits and bonuses, `eqdesk doctor` |
+| 4 to 8 | Not started |
 
 ## Conventions every stage follows
 
@@ -53,19 +54,28 @@ Next in stage 2:
    balance sheet and cash flow; a separate tag map for banks). Needs a live
    look at BSE's XBRL links first, which this sandbox can't reach: run a
    probe on the Mac before writing the parser.
-2. **Price adjustment for splits and bonuses.** Check whether Kite's daily
-   candles come adjusted (compare around a known split in
-   `corporate_actions`); if not, build adjusted closes from the ratios.
+2. ~~Price adjustment for splits and bonuses.~~ Done in stage 3
+   (`datalayer/adjust.py`, table `price_adjustments`): each event is checked
+   against the stored candles rather than assuming either way.
 3. **Paid fallback.** If XBRL proves too thin (bank coverage, pre-2018
    history), a paid provider slots in as another source with a better rank.
    Ask before paying.
 
 ## Stage 3: stock, dividend and valuation pages
 
-- New package `pages/`: one markdown page per stock under `reports/stocks/`,
-  built from stage 2 tables plus `filings` and `events`.
-- Dividend history from `corporate_actions`; valuation bands from prices and
-  fundamentals.
+Done (`src/eqdesk/pages/`, `metrics.py`, `doctor.py`, migration 0003):
+
+- `pages/stock.py`: `reports/stocks/SYMBOL.md` with an SVG chart, returns,
+  valuation, results, dividends and actions, events, outcomes and filings;
+  `reports/stocks/README.md` indexes them. Written by `eqdesk daily` and
+  `eqdesk pages`.
+- `metrics.py`: point-in-time helpers (trailing EPS, P/E and its history,
+  sector median, dividend yield, returns) that stage 6 grades will reuse.
+- `datalayer/adjust.py`: split and bonus adjustment, checked per event.
+- `doctor.py`: `eqdesk doctor` runs every live call and writes a shareable
+  report, since none of the live paths can be exercised from the sandbox.
+
+Next: P/B and EV/EBITDA once a balance-sheet source exists (XBRL).
 
 ## Stage 4: portfolio
 
