@@ -93,6 +93,9 @@ class FakeKite:
             d += timedelta(days=1)
         return out
 
+    def profile(self):
+        return {"user_id": "AB1234", "exchanges": ["NSE", "BSE", "NFO"]}
+
     def holdings(self):
         return [{"tradingsymbol": "ICICIBANK", "exchange": "NSE", "isin": "INE090A01021", "quantity": 10,
                  "average_price": 1100.0}]

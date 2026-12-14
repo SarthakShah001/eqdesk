@@ -197,6 +197,8 @@ def cmd_sync(cfg: Config, args) -> int:
         data_run.step_prices(conn, cfg, kite, gaps, symbols=args.symbols or None, full=args.full)
     if what in ("all", "actions"):
         data_run.step_actions(conn, cfg, bse, data_codes, gaps)
+    if what in ("all", "prices", "actions"):
+        data_run.step_adjust(conn, cfg, gaps)
     if what in ("all", "fundamentals"):
         data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
     if what in ("all", "calendar"):
@@ -290,7 +292,9 @@ def cmd_daily(cfg: Config, args) -> int:
     data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
     data_run.step_actions(conn, cfg, bse, data_codes, gaps)
     data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
+    data_run.step_adjust(conn, cfg, gaps)
     data_run.step_outcomes(conn, cfg, gaps)
+    step_pages(conn, cfg, gaps)
     text = _render_brief(conn, cfg, gaps, use_llm=True, client=client)
     path = brief_mod.write(cfg, text)
     _print_gaps(gaps)
@@ -367,6 +371,47 @@ def cmd_outcomes(cfg: Config, args) -> int:
     return 0
 
 
+def step_pages(conn, cfg, gaps, symbols=None):
+    from .pages import stock
+
+    syms = symbols or universe.members(conn)
+    for sym in syms:
+        try:
+            md, svg = stock.build(conn, cfg, sym)
+            stock.write(cfg, sym, md, svg)
+        except Exception as exc:
+            gaps[f"page:{sym}"] = f"failed: {type(exc).__name__}: {exc}"
+    if not symbols:
+        stock.write_index(cfg, conn, syms)
+    print(f"stock pages: {len(syms)} written to {cfg.reports_dir / 'stocks'}")
+
+
+def cmd_pages(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    gaps: dict[str, str] = {}
+    syms = [s.upper() for s in args.symbols] if args.symbols else None
+    step_pages(conn, cfg, gaps, syms)
+    _print_gaps(gaps)
+    return 0
+
+
+def cmd_doctor(cfg: Config, args) -> int:
+    from . import doctor
+
+    gaps: dict[str, str] = {}
+    kite, _ = _kite_or_reason(cfg)
+    bse = _bse_client(cfg, gaps)
+    results = doctor.Doctor(cfg, kite=kite, bse=bse).run()
+    for r in results:
+        print(f"{r.status:<5} {r.name}: {r.detail}")
+    text = doctor.report(results)
+    cfg.reports_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.reports_dir / "doctor.md"
+    path.write_text(text, encoding="utf-8")
+    print(f"\nreport written to {path} (no keys or tokens in it; safe to share)")
+    return 1 if any(r.status == "FAIL" for r in results) else 0
+
+
 def _print_gaps(gaps: dict[str, str]) -> None:
     bad = {k: v for k, v in gaps.items() if v != "ok"}
     for k, v in sorted(bad.items()):
@@ -408,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
     fp = sub.add_parser("fundamentals", help="show stored fundamentals for a stock")
     fp.add_argument("symbol")
     fp.add_argument("--period", default="Q", choices=["Q", "FY", "TTM"])
+    pp = sub.add_parser("pages", help="write stock pages (default: watchlist and holdings)")
+    pp.add_argument("symbols", nargs="*")
+    sub.add_parser("doctor", help="check live data sources and write reports/doctor.md")
     op = sub.add_parser("outcomes", help="implied versus realised move for past events")
     op.add_argument("--limit", type=int, default=30)
     args = p.parse_args(argv)
@@ -417,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
         "init": cmd_init, "login": cmd_login, "status": cmd_status, "sync": cmd_sync, "tag": cmd_tag,
         "implied-move": cmd_implied, "calendar": cmd_calendar, "brief": cmd_brief, "daily": cmd_daily,
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
-        "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes,
+        "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

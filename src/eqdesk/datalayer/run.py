@@ -7,7 +7,7 @@ from datetime import date
 
 from ..config import Config, now_ist
 from .. import universe
-from . import actions, fundamentals, outcomes, prices
+from . import actions, adjust, fundamentals, outcomes, prices
 
 
 def data_symbols(conn: sqlite3.Connection, cfg: Config) -> list[str]:
@@ -59,6 +59,15 @@ def step_fundamentals(conn, cfg, bse, codes, gaps):
         print(f"fundamentals[{src.name}]: {stats['rows']} values from {stats['symbols']} stocks ({stats['skipped']} fresh)")
         gaps[f"fundamentals:{src.name}"] = _problems(stats["problems"])
     fundamentals.tighten_known_at(conn)
+
+
+def step_adjust(conn, cfg, gaps):
+    counts = adjust.check_all(conn)
+    if counts:
+        print(f"split/bonus checks: {counts}")
+    if counts.get("unclear"):
+        gaps["price_adjustment"] = (f"{counts['unclear']} split/bonus events unclear "
+                                    "(see `SELECT * FROM price_adjustments WHERE status='unclear'`)")
 
 
 def step_outcomes(conn, cfg, gaps):
