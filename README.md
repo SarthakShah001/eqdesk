@@ -1,5 +1,21 @@
 # eqdesk
 
+## Run on my Mac
+
+```bash
+git clone https://github.com/<you>/eqdesk.git && cd eqdesk
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[llm,dev]'
+cp .env.example .env              # then fill in KITE_API_KEY and KITE_API_SECRET yourself
+eqdesk init                       # local config files + database
+eqdesk login                      # each morning; opens Kite in your browser
+eqdesk daily                      # writes reports/briefs/latest.md
+```
+
+On your Kite Connect app, set the redirect URL to
+`http://127.0.0.1:5678/kite/callback` (the same value as `KITE_REDIRECT_URL`
+in `.env`), so `eqdesk login` catches the token by itself.
+
 A personal research desk for Indian equities, built on Kite Connect and exchange
 filings. It follows the eight-stage build plan; this repo currently holds
 **stage 1, the event desk**:
