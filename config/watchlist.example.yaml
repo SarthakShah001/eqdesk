@@ -1,0 +1,16 @@
+# Copy to config/watchlist.yaml (git-ignored) and edit. `eqdesk init` does the copy.
+# symbol: the NSE trading symbol (as on Kite). bse_code is optional; it is looked up
+# from the Kite instrument list, or BSE's search, when missing.
+# Your Kite holdings are added automatically whenever you're logged in.
+
+watchlist:
+  - symbol: HDFCBANK
+  - symbol: ICICIBANK
+  - symbol: SBIN
+  - symbol: KOTAKBANK
+  - symbol: AXISBANK
+  - symbol: RELIANCE
+  - symbol: INFY
+  - symbol: TCS
+  # - symbol: SOMESTOCK
+  #   bse_code: "500000"

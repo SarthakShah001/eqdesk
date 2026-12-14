@@ -1,0 +1,20 @@
+# Secrets and local state never go in the repo
+.env
+.env.*
+!.env.example
+data/
+reports/
+config/watchlist.yaml
+config/macro_events.yaml
+config/local.yaml
+*.db
+*.sqlite*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/

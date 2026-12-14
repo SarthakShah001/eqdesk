@@ -1,0 +1,161 @@
+"""Fakes for Kite and BSE, shaped like the real responses, so tests run offline."""
+
+from __future__ import annotations
+
+import shutil
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from eqdesk import db
+from eqdesk.config import load_config, now_ist
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def next_weekday(d: date, weekday: int) -> date:
+    return d + timedelta(days=(weekday - d.weekday()) % 7 or 7)
+
+
+class FakeKite:
+    """Instruments for NIFTY, BANKNIFTY and HDFCBANK options plus equities; quotes priced off spot."""
+
+    def __init__(self, today: date):
+        self.today = today
+        self.quote_calls: list[list[str]] = []
+        e1 = next_weekday(today, 1)            # next Tuesday
+        e2 = e1 + timedelta(days=7)
+        self.expiries = [e1, e2]
+        self.monthly = next_weekday(today, 3) + timedelta(days=14)  # a Thursday
+        self.spots = {"NSE:NIFTY 50": 24012.0, "NSE:NIFTY BANK": 52480.0, "NSE:HDFCBANK": 1712.0}
+        tok = iter(range(1000, 100000))
+        rows = []
+        rows.append(dict(instrument_token=341249, exchange_token="1333", tradingsymbol="HDFCBANK", name="HDFC BANK",
+                         exchange="NSE", segment="NSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
+        rows.append(dict(instrument_token=500180 * 256 + 4, exchange_token="500180", tradingsymbol="HDFCBANK", name="HDFC BANK",
+                         exchange="BSE", segment="BSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
+        rows.append(dict(instrument_token=1270529, exchange_token="4963", tradingsymbol="ICICIBANK", name="ICICI BANK",
+                         exchange="NSE", segment="NSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
+        rows.append(dict(instrument_token=532174 * 256 + 4, exchange_token="532174", tradingsymbol="ICICIBANK", name="ICICI BANK",
+                         exchange="BSE", segment="BSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
+
+        def chain(name, expiries, strikes, step):
+            for exp in expiries:
+                for k in strikes:
+                    for typ in ("CE", "PE"):
+                        sym = f"{name}{exp:%y%b}{int(k)}{typ}".upper()
+                        rows.append(dict(instrument_token=next(tok), exchange_token="", tradingsymbol=sym, name=name,
+                                         exchange="NFO", segment="NFO-OPT", instrument_type=typ, expiry=exp,
+                                         strike=float(k), lot_size=75, tick_size=0.05))
+
+        chain("NIFTY", self.expiries, range(23500, 24550, 50), 50)
+        chain("BANKNIFTY", [self.monthly], range(51500, 53600, 100), 100)
+        chain("HDFCBANK", [self.monthly], range(1600, 1820, 20), 20)
+        self.rows = rows
+
+    def instruments(self, exchange=None):
+        return [r for r in self.rows if exchange is None or r["exchange"] == exchange]
+
+    def quote(self, keys):
+        keys = list(keys)
+        self.quote_calls.append(keys)
+        out = {}
+        for k in keys:
+            if k in self.spots:
+                out[k] = {"last_price": self.spots[k], "depth": {}}
+                continue
+            exch, sym = k.split(":", 1)
+            row = next(r for r in self.rows if r["exchange"] == exch and r["tradingsymbol"] == sym)
+            spot = {"NIFTY": 24012.0, "BANKNIFTY": 52480.0, "HDFCBANK": 1712.0}[row["name"]]
+            intrinsic = max(spot - row["strike"], 0) if row["instrument_type"] == "CE" else max(row["strike"] - spot, 0)
+            px = round(intrinsic + spot * 0.006, 1)
+            out[k] = {"last_price": px, "depth": {"buy": [{"price": px - 0.5}], "sell": [{"price": px + 0.5}]}}
+        return out
+
+    def holdings(self):
+        return [{"tradingsymbol": "ICICIBANK", "exchange": "NSE", "isin": "INE090A01021", "quantity": 10,
+                 "average_price": 1100.0}]
+
+
+class FakeBSE:
+    def __init__(self, today: date):
+        self.today = today
+        ts = datetime.combine(today, datetime.min.time()).replace(hour=now_ist().hour) - timedelta(hours=2)
+        stamp = ts.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4]
+
+        def ann(newsid, code, name, headline, subcat, critical=0, more=""):
+            return {"NEWSID": newsid, "SCRIP_CD": code, "NEWSSUB": f"{name} - {code} - {subcat}", "DT_TM": stamp,
+                    "NEWS_DT": stamp, "CRITICALNEWS": critical, "ATTACHMENTNAME": f"{newsid}.pdf", "MORE": more,
+                    "HEADLINE": headline, "CATEGORYNAME": None, "NSURL": f"https://www.bseindia.com/x/{code}/",
+                    "SLONGNAME": name, "DissemDT": stamp, "SUBCATNAME": subcat}
+
+        self.ann = {
+            "500180": [
+                ann("a1", 500180, "HDFC BANK LTD.", "Financial results for the quarter ended December 31", "Financial Results", 1),
+                ann("a2", 500180, "HDFC BANK LTD.", "Closure of trading window", "Trading Window"),
+                ann("a3", 500180, "HDFC BANK LTD.", "Intimation of board meeting to consider financial results",
+                    "Board Meeting Intimation"),
+            ],
+            "532174": [
+                ann("b1", 532174, "ICICI BANK LTD.", "Credit rating reaffirmed by CRISIL", "Credit Rating"),
+            ],
+        }
+        rdate = (today + timedelta(days=3)).strftime("%d %b %Y")
+        self.results = [
+            {"scrip_Code": "500180", "short_name": "HDFCBANK", "Long_Name": "HDFC BANK LTD.", "meeting_date": rdate, "URL": ""},
+            {"scrip_Code": "521070", "short_name": "ALOKTEXT", "Long_Name": "ALOK INDUSTRIES LTD.", "meeting_date": rdate, "URL": ""},
+        ]
+        exd = today + timedelta(days=5)
+        self.actions_rows = [
+            {"scrip_code": 532174, "short_name": "ICICIBANK", "Ex_date": exd.strftime("%d %b %Y"),
+             "Purpose": "Interim Dividend - Rs. - 5.0000", "RD_Date": exd.strftime("%d %b %Y"), "exdate": exd.strftime("%Y%m%d"),
+             "long_name": "ICICI BANK LTD."},
+        ]
+
+    def announcements(self, page_no=1, from_date=None, to_date=None, segment="equity", scripcode=None,
+                      category="-1", subcategory="-1"):
+        rows = self.ann.get(str(scripcode), [])
+        return {"Table": rows if page_no == 1 else [], "Table1": [{"ROWCNT": len(rows)}]}
+
+    def resultCalendar(self, from_date=None, to_date=None, scripcode=None):
+        return self.results
+
+    def actions(self, segment="equity", from_date=None, to_date=None, by_date="ex", scripcode=None, sector="", purpose_code=None):
+        return self.actions_rows
+
+    def getScripCode(self, name):
+        raise ValueError(f"Could not find scrip code for {name}")
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A throwaway project root with the real settings and example configs, no secrets."""
+    root = tmp_path / "proj"
+    (root / "config").mkdir(parents=True)
+    shutil.copy(REPO / "config" / "settings.yaml", root / "config" / "settings.yaml")
+    shutil.copy(REPO / "config" / "watchlist.example.yaml", root / "config" / "watchlist.yaml")
+    (root / "config" / "watchlist.yaml").write_text("watchlist:\n  - symbol: HDFCBANK\n  - symbol: INFY\n")
+    shutil.copy(REPO / "config" / "macro_events.example.yaml", root / "config" / "macro_events.yaml")
+    shutil.copy(REPO / ".env.example", root / ".env.example")
+    for var in ("KITE_API_KEY", "KITE_API_SECRET", "ANTHROPIC_API_KEY", "FRED_API_KEY", "KITE_REDIRECT_URL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("EQDESK_ROOT", str(root))
+    return root
+
+
+@pytest.fixture
+def cfg(project):
+    return load_config(project)
+
+
+@pytest.fixture
+def conn(cfg):
+    c = db.connect(cfg.db_path)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def today():
+    return now_ist().date()

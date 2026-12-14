@@ -1,0 +1,20 @@
+# Copy to config/macro_events.yaml (git-ignored) and fill in from the official schedules.
+# No dates are pre-filled: enter them from the source so nothing here is guessed.
+#
+#   RBI MPC schedule:    https://www.rbi.org.in  (press release announcing the year's MPC dates)
+#   FOMC schedule:       https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+#   India CPI releases:  MoSPI advance release calendar (overrides the estimated 12th-of-month rule)
+#   Union Budget:        announced by the Ministry of Finance
+#
+# kind: rbi_policy | fomc | cpi_in | cpi_us | jobs_us | budget | other
+# time: IST, 24h, optional. FOMC statements land around 23:30 or 00:30 IST.
+# date: for an IST-midnight FOMC statement, put the IST date.
+
+events: []
+#  - {date: 2027-02-05, time: "10:00", kind: rbi_policy, title: "RBI MPC decision"}
+#  - {date: 2027-01-28, time: "00:30", kind: fomc, title: "FOMC statement"}
+#  - {date: 2027-01-12, time: "16:00", kind: cpi_in, title: "India CPI (Dec)"}
+
+# Trading holidays you want the CPI date rule to skip (from your broker's holiday list).
+market_holidays: []
+#  - 2027-01-26

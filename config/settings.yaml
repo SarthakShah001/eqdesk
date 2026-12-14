@@ -1,0 +1,55 @@
+# Non-secret settings, safe to commit. Secrets go in .env (see .env.example).
+# Put personal overrides in config/local.yaml (git-ignored); it is merged on top of this file.
+
+paths:
+  data_dir: data            # SQLite database, Kite session, downloads (git-ignored)
+  reports_dir: reports      # daily briefs (git-ignored: they list your holdings)
+
+calendar:
+  lookahead_days: 30        # how far ahead to pull results dates, ex-dates, expiries
+  brief_days: 7             # how many days of events the brief shows
+  # India CPI: MoSPI has released on the 12th at 4 PM. These dates are generated
+  # by that rule and marked "estimated" until you confirm them in macro_events.yaml.
+  cpi_india:
+    enabled: true
+    release_day: 12
+    release_time: "16:00"
+  # US release dates from FRED (needs FRED_API_KEY). release_id 10 = CPI, 50 = jobs report.
+  fred_releases:
+    - {release_id: 10, kind: cpi_us, title: "US CPI", time_et: "08:30"}
+    - {release_id: 50, kind: jobs_us, title: "US jobs report", time_et: "08:30"}
+  # Index option expiries, read from the Kite instrument list (exchange, underlying name).
+  expiry_underlyings:
+    - {exchange: NFO, name: NIFTY}
+    - {exchange: NFO, name: BANKNIFTY}
+    - {exchange: BFO, name: SENSEX}
+
+filings:
+  initial_lookback_days: 3  # first run: how far back to pull announcements
+  brief_hours: 24           # filings window shown in the brief
+  hide_below_importance: 2  # importance 1 = routine compliance noise
+
+implied_move:
+  enabled: true
+  # Index options used to price macro events, and the Kite spot symbol for each.
+  index_underlyings:
+    NIFTY: "NSE:NIFTY 50"
+    BANKNIFTY: "NSE:NIFTY BANK"
+  # Macro event kinds that get an index implied move.
+  macro_kinds: [rbi_policy, cpi_in, cpi_us, fomc, jobs_us, budget]
+  market_close: "15:30"
+
+llm:
+  enabled: false            # off until you choose to pay for API usage
+  # The build plan's cost estimate assumed claude-haiku-5-5 (cheapest). Opus is the
+  # most capable; stage 1 volumes are small either way. Change freely.
+  model: claude-opus-5-5
+  effort: low               # tagging is simple classification
+  batch_size: 25
+  overview_in_brief: true   # a short "what matters" paragraph at the top of the brief
+
+news:
+  # Publisher RSS feeds, headlines and links only, for your own reading.
+  # Check each publisher's terms before adding a feed. Empty by default.
+  feeds: []
+  #  - {name: "Example", url: "https://example.com/rss"}
