@@ -15,6 +15,7 @@ from . import calendar as cal
 from . import filings as fil
 from . import implied_move as im
 from .news import matched_headlines
+from ..datalayer import outcomes
 
 
 def _md(s: str | None) -> str:
@@ -86,13 +87,23 @@ def build(conn: sqlite3.Connection, cfg: Config, gaps: dict[str, str] | None = N
             if key in seen:
                 continue
             seen.add(key)
+            done = outcomes.recent(conn, s["underlying"], e["kind"])
+            if done:
+                parts = []
+                for o in done:
+                    imp = f"implied ±{o['implied_pct']:.2f}%" if o["implied_pct"] is not None else "no implied"
+                    exp = f", {o['move_to_expiry_pct']:+.2f}% to expiry" if o["move_to_expiry_pct"] is not None else ""
+                    parts.append(f"{o['event_date'][5:]}: {imp}, moved {o['move_1d_pct']:+.2f}% next close{exp}")
+                hist_lines.append(f"- {s['underlying']} into {cal.KIND_LABEL.get(e['kind'], e['kind'])}: "
+                                  f"now ±{s['move_pct']:.2f}%. Past: " + "; ".join(parts))
+                continue
             past = im.history(conn, s["underlying"], e["kind"], date.fromisoformat(e["event_date"]))
             if past:
                 vals = ", ".join(f"{p['event_date'][5:]} ±{p['move_pct']:.2f}%" for p in past)
                 hist_lines.append(f"- {s['underlying']} into {cal.KIND_LABEL.get(e['kind'], e['kind'])}: "
                                   f"now ±{s['move_pct']:.2f}%; before past events: {vals}")
     if hist_lines:
-        lines += ["### Implied move versus past events", "", *hist_lines,
+        lines += ["### Implied versus realised moves", "", *hist_lines,
                   "", "_Each figure is the straddle to the expiry after that event; check days to expiry before comparing._", ""]
 
     # results season count

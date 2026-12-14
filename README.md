@@ -17,8 +17,9 @@ On your Kite Connect app, set the redirect URL to
 in `.env`), so `eqdesk login` catches the token by itself.
 
 A personal research desk for Indian equities, built on Kite Connect and exchange
-filings. It follows the eight-stage build plan; this repo currently holds
-**stage 1, the event desk**:
+filings. It follows the eight-stage build plan (status in `docs/ROADMAP.md`).
+
+**Stage 1, the event desk**:
 
 - **Event calendar**: results dates and ex-dates (BSE), index option expiries
   (Kite instrument list), RBI policy and FOMC dates (your `macro_events.yaml`),
@@ -33,6 +34,27 @@ filings. It follows the eight-stage build plan; this repo currently holds
   implied-move history.
 - **Daily brief**: one markdown page in `reports/briefs/` with all of the
   above, plus a "Data gaps" section listing anything that failed or was skipped.
+
+**Stage 2, the data layer**:
+
+- **Nifty 500 list over time**: import the constituents CSV you download
+  (`ind_nifty500list.csv` from NSE Indices) with
+  `eqdesk universe import nifty500 path/to/file.csv`. Each import is a dated
+  snapshot; stocks that leave stay on record, for survivorship-free backtests.
+- **Daily prices** from Kite's historical API for the watchlist, holdings,
+  Nifty 500 and the indices: a one-time backfill from 2010 (about 1,500
+  requests for 500 stocks, roughly 10 minutes), then only new days.
+- **Corporate actions history** (dividends, splits, bonuses, buybacks) from
+  BSE, parsed into amounts and ratios, refreshed weekly per stock.
+- **Fundamentals store**: one number per row with the date it became public,
+  so backtests never see results early. The free source today is BSE's
+  results snapshot (latest two quarters and the last year; history builds up
+  from each weekly fetch). Any other source, including a paid one later,
+  plugs in as a source class or a long-format CSV
+  (`eqdesk import-fundamentals file.csv --source name`).
+- **Event outcomes**: what each past event actually moved, next close and to
+  expiry, next to the implied move captured before it. Shown in the brief
+  for upcoming events of the same kind.
 
 These are my own features for my own use: no Seeking Alpha content, ratings or
 branding, and no scraping of NSE's website.
@@ -70,9 +92,16 @@ eqdesk login        # once a day; Kite tokens expire at 6 AM IST
 eqdesk daily        # sync everything, write reports/briefs/YYYY-MM-DD.md and latest.md
 ```
 
+`daily` also runs the stage 2 steps: new candles, weekly actions and
+fundamentals refreshes, and event outcomes. The first run after importing the
+Nifty 500 does the long backfill; start it once by hand with
+`eqdesk sync prices` and let it finish.
+
 Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
-`eqdesk sync calendar|filings|news|instruments`, `eqdesk tag [--llm]`,
-`eqdesk implied-move`, `eqdesk brief [--no-llm]`, `eqdesk usage`.
+`eqdesk sync calendar|filings|news|instruments|prices|actions|fundamentals`,
+`eqdesk tag [--llm]`, `eqdesk implied-move`, `eqdesk brief [--no-llm]`,
+`eqdesk usage`, `eqdesk universe show [list]`, `eqdesk fundamentals SYMBOL`,
+`eqdesk outcomes`.
 
 To run the evening brief automatically at 18:30 on weekdays (after you've
 logged in that morning), add to `crontab -e`:
@@ -90,6 +119,9 @@ logged in that morning), add to `crontab -e`:
 | US CPI and jobs dates | FRED API | Free key |
 | RBI, FOMC, confirmed CPI dates | `config/macro_events.yaml` | You fill these from the official schedules |
 | Headlines | RSS feeds you add in settings | Headlines and links only; check each publisher's terms first |
+| Daily candles | Kite historical API | Paid plan; 3 requests a second; current listings only (no delisted stocks) |
+| Index constituents | CSV you download from NSE Indices | Imported, never fetched by the tool |
+| Fundamentals | BSE results snapshot (free), more sources later | Shallow: 2 quarters + last FY per fetch; basis (standalone/consolidated) not stated |
 
 NSE's website is not scraped. BSE scrip codes come from the Kite BSE
 instrument list (Kite's `exchange_token` for a BSE equity is its scrip code),
@@ -109,10 +141,11 @@ then BSE's search, then a `bse_code` you add in the watchlist.
 config/settings.yaml          non-secret settings (committed); local.yaml overrides
 src/eqdesk/
   config.py  db.py            settings/secrets loading; SQLite + numbered migrations
-  migrations/0001_*.sql       stage 1 schema; each later stage adds a file
+  migrations/000N_*.sql       schema, one file per stage; never edit an applied one
   universe.py                 watchlist + holdings, NSE symbol <-> BSE code
   sources/                    kite, bse, macro (yaml/rule/FRED), rss
   desk/                       stage 1: calendar, filings, implied_move, news, brief
+  datalayer/                  stage 2: prices, universe_import, actions, fundamentals, outcomes, run
   llm.py                      structured Claude calls, usage logging
   cli.py                      eqdesk commands
 tests/                        offline tests with fake Kite and BSE clients

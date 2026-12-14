@@ -35,9 +35,25 @@ implied_move:
   index_underlyings:
     NIFTY: "NSE:NIFTY 50"
     BANKNIFTY: "NSE:NIFTY BANK"
+    # SENSEX options trade on BFO; add {SENSEX: "BSE:SENSEX"} once BFO pricing is wired in.
   # Macro event kinds that get an index implied move.
   macro_kinds: [rbi_policy, cpi_in, cpi_us, fomc, jobs_us, budget]
   market_close: "15:30"
+
+prices:
+  history_start: "2010-01-01"   # first backfill reaches back to here
+  # Lists whose stocks get daily candles; index prices (implied_move.index_underlyings) always do.
+  lists: [watchlist, holdings, nifty500]
+
+corporate_actions:
+  history_start: "2010-01-01"
+  refresh_days: 7               # re-pull each stock's actions weekly
+
+fundamentals:
+  sources: [bse_snapshot]       # run in this order; add paid sources here later
+  refresh_days: 7
+  # Lower rank wins when sources disagree. manual_csv is any long-format import.
+  source_ranks: {manual_csv: 10, xbrl: 20, bse_snapshot: 50}
 
 llm:
   enabled: false            # off until you choose to pay for API usage

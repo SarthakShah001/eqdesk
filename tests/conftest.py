@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from eqdesk import db
-from eqdesk.config import load_config, now_ist
+from eqdesk.config import IST, load_config, now_ist
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -24,6 +24,7 @@ class FakeKite:
     def __init__(self, today: date):
         self.today = today
         self.quote_calls: list[list[str]] = []
+        self.history_calls: list[tuple] = []
         e1 = next_weekday(today, 1)            # next Tuesday
         e2 = e1 + timedelta(days=7)
         self.expiries = [e1, e2]
@@ -35,6 +36,10 @@ class FakeKite:
                          exchange="NSE", segment="NSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
         rows.append(dict(instrument_token=500180 * 256 + 4, exchange_token="500180", tradingsymbol="HDFCBANK", name="HDFC BANK",
                          exchange="BSE", segment="BSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
+        rows.append(dict(instrument_token=256265, exchange_token="1001", tradingsymbol="NIFTY 50", name="NIFTY 50",
+                         exchange="NSE", segment="INDICES", instrument_type="EQ", expiry="", strike=0.0, lot_size=0, tick_size=0.0))
+        rows.append(dict(instrument_token=260105, exchange_token="1016", tradingsymbol="NIFTY BANK", name="NIFTY BANK",
+                         exchange="NSE", segment="INDICES", instrument_type="EQ", expiry="", strike=0.0, lot_size=0, tick_size=0.0))
         rows.append(dict(instrument_token=1270529, exchange_token="4963", tradingsymbol="ICICIBANK", name="ICICI BANK",
                          exchange="NSE", segment="NSE", instrument_type="EQ", expiry="", strike=0.0, lot_size=1, tick_size=0.05))
         rows.append(dict(instrument_token=532174 * 256 + 4, exchange_token="532174", tradingsymbol="ICICIBANK", name="ICICI BANK",
@@ -73,6 +78,21 @@ class FakeKite:
             out[k] = {"last_price": px, "depth": {"buy": [{"price": px - 0.5}], "sell": [{"price": px + 0.5}]}}
         return out
 
+    def historical_data(self, instrument_token, from_date, to_date, interval, continuous=False, oi=False):
+        """Weekday candles; close drifts by token so symbols differ. Mirrors kiteconnect's parsed output."""
+        assert interval == "day" and isinstance(from_date, datetime) and (to_date - from_date).days < 2000
+        self.history_calls.append((instrument_token, from_date.date(), to_date.date()))
+        base = 100.0 + (instrument_token % 97)
+        out = []
+        d = from_date.date()
+        while d <= min(to_date.date(), self.today):
+            if d.weekday() < 5:
+                c = base * (1 + ((d - date(2010, 1, 1)).days % 30) / 1000)
+                out.append({"date": datetime(d.year, d.month, d.day, tzinfo=IST), "open": c, "high": c * 1.01,
+                            "low": c * 0.99, "close": c, "volume": 1000})
+            d += timedelta(days=1)
+        return out
+
     def holdings(self):
         return [{"tradingsymbol": "ICICIBANK", "exchange": "NSE", "isin": "INE090A01021", "quantity": 10,
                  "average_price": 1100.0}]
@@ -107,6 +127,7 @@ class FakeBSE:
             {"scrip_Code": "521070", "short_name": "ALOKTEXT", "Long_Name": "ALOK INDUSTRIES LTD.", "meeting_date": rdate, "URL": ""},
         ]
         exd = today + timedelta(days=5)
+        self.snapshot_calls: list[str] = []
         self.actions_rows = [
             {"scrip_code": 532174, "short_name": "ICICIBANK", "Ex_date": exd.strftime("%d %b %Y"),
              "Purpose": "Interim Dividend - Rs. - 5.0000", "RD_Date": exd.strftime("%d %b %Y"), "exdate": exd.strftime("%Y%m%d"),
@@ -122,7 +143,32 @@ class FakeBSE:
         return self.results
 
     def actions(self, segment="equity", from_date=None, to_date=None, by_date="ex", scripcode=None, sector="", purpose_code=None):
-        return self.actions_rows
+        if scripcode is None:
+            return self.actions_rows
+        return self.history_actions.get(str(scripcode), [])
+
+    def resultsSnapshot(self, scripcode):
+        self.snapshot_calls.append(str(scripcode))
+        return {
+            "currency_unit": "in Cr.", "periods": ["Sep-26", "Jun-26", "FY25-26"],
+            "results_in_crores": {"fields": ["title", "Sep-26", "Jun-26", "FY25-26"], "data": [
+                ["Revenue", "2,883.00", "2,650.00", "8,617.00"],
+                ["Net Profit", "657.00", "691.00", "1,960.00"],
+                ["EPS", "0.72", "0.76", "2.22"],
+                ["OPM %", "27.89", "31.17", "--"],
+                ["P/E", "97.09", "103.05", "--"]]},
+            "results_in_millions": {"fields": [], "data": []},
+            "period_links": [],
+        }
+
+    history_actions = {
+        "500180": [
+            {"scrip_code": 500180, "short_name": "HDFCBANK", "Ex_date": "17 May 2019", "Purpose": "Dividend - Rs. - 15.0000",
+             "RD_Date": "", "exdate": "20190517", "long_name": "HDFC BANK LTD."},
+            {"scrip_code": 500180, "short_name": "HDFCBANK", "Ex_date": "19 Sep 2019", "Purpose": "Stock  Split From Rs.2/- to Rs.1/-",
+             "RD_Date": "20 Sep 2019", "exdate": "20190919", "long_name": "HDFC BANK LTD."},
+        ],
+    }
 
     def getScripCode(self, name):
         raise ValueError(f"Could not find scrip code for {name}")

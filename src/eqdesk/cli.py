@@ -6,6 +6,7 @@ import argparse
 import logging
 import shutil
 import sys
+from pathlib import Path
 from datetime import timedelta
 
 from . import db, universe
@@ -15,6 +16,10 @@ from .desk import calendar as cal
 from .desk import filings as fil
 from .desk import implied_move as im
 from .desk import news
+from .datalayer import fundamentals as fund
+from .datalayer import outcomes as outc
+from .datalayer import run as data_run
+from .datalayer import universe_import
 from .sources import bse as bse_src
 from .sources import kite as kite_src
 
@@ -49,13 +54,14 @@ def step_universe(conn, cfg, kite, gaps, force_instruments=False):
             gaps["kite_holdings"] = f"failed: {exc} (using last known holdings)"
 
 
-def step_codes(conn, bse, gaps) -> dict:
-    syms = universe.members(conn)
+def step_codes(conn, bse, gaps, symbols: list[str] | None = None) -> dict:
+    syms = symbols if symbols is not None else universe.members(conn)
     lookup = (lambda s: bse.getScripCode(s)) if bse is not None else None
     codes = universe.resolve_codes(conn, syms, lookup)
     missing = sorted(s for s, c in codes.items() if not c)
     if missing:
-        gaps["bse_codes"] = "no BSE scrip code for " + ", ".join(missing) + " (add bse_code in watchlist.yaml)"
+        shown = ", ".join(missing[:10]) + (f" (+{len(missing) - 10} more)" if len(missing) > 10 else "")
+        gaps["bse_codes"] = "no BSE scrip code for " + shown + " (add bse_code in watchlist.yaml)"
     return codes
 
 
@@ -160,6 +166,15 @@ def cmd_status(cfg: Config, args) -> int:
     print(f"llm: {'on, ' + cfg.get('llm.model') if cfg.get('llm.enabled') else 'off'}")
     print(f"universe: {len(universe.members(conn))} stocks")
     print(f"instruments synced on: {kite_src.instruments_synced_on(conn) or 'never'}")
+    for name in [r[0] for r in conn.execute("SELECT DISTINCT list FROM universe_members ORDER BY list")]:
+        print(f"  list {name}: {len(universe.members(conn, (name,)))}")
+    p = conn.execute("SELECT COUNT(DISTINCT symbol), COUNT(*), MAX(date) FROM prices_daily").fetchone()
+    print(f"prices: {p[0]} symbols, {p[1]:,} candles, latest {p[2] or 'none'}")
+    f = conn.execute("SELECT COUNT(DISTINCT symbol), COUNT(*) FROM fundamentals").fetchone()
+    print(f"fundamentals: {f[1]:,} values for {f[0]} stocks")
+    a = conn.execute("SELECT COUNT(*) FROM corporate_actions").fetchone()[0]
+    o = conn.execute("SELECT COUNT(*) FROM event_outcomes").fetchone()[0]
+    print(f"corporate actions: {a:,}; event outcomes: {o}")
     for r in conn.execute("SELECT source, MAX(started_at) AS at, ok, message FROM sync_log GROUP BY source ORDER BY source"):
         print(f"  {r['source']:<24} {r['at'][:16]}  {'ok' if r['ok'] else 'FAILED'}  {r['message'] or ''}")
     return 0
@@ -172,10 +187,18 @@ def cmd_sync(cfg: Config, args) -> int:
     if why:
         gaps["kite"] = why
     what = args.what
-    if what in ("all", "universe", "instruments", "filings", "calendar"):
+    if what in ("all", "universe", "instruments", "filings", "calendar", "prices", "actions", "fundamentals"):
         step_universe(conn, cfg, kite, gaps, force_instruments=(what == "instruments"))
-    bse = _bse_client(cfg, gaps) if what in ("all", "filings", "calendar") else None
+    bse = _bse_client(cfg, gaps) if what in ("all", "filings", "calendar", "actions", "fundamentals") else None
     codes = step_codes(conn, bse, gaps) if what in ("all", "filings", "calendar") else {}
+    if what in ("all", "actions", "fundamentals"):
+        data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
+    if what in ("all", "prices"):
+        data_run.step_prices(conn, cfg, kite, gaps, symbols=args.symbols or None, full=args.full)
+    if what in ("all", "actions"):
+        data_run.step_actions(conn, cfg, bse, data_codes, gaps)
+    if what in ("all", "fundamentals"):
+        data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
     if what in ("all", "calendar"):
         gaps.update({f"calendar:{k}": v for k, v in cal.sync_calendar(conn, cfg, bse=bse).items()})
     if what in ("all", "filings"):
@@ -262,6 +285,12 @@ def cmd_daily(cfg: Config, args) -> int:
     step_llm_tag(conn, cfg, gaps, client)
     gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, universe.members(conn)).items()})
     step_implied(conn, cfg, kite, gaps)
+    # stage 2: incremental prices, weekly-refreshed actions and fundamentals, event outcomes
+    data_run.step_prices(conn, cfg, kite, gaps)
+    data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
+    data_run.step_actions(conn, cfg, bse, data_codes, gaps)
+    data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
+    data_run.step_outcomes(conn, cfg, gaps)
     text = _render_brief(conn, cfg, gaps, use_llm=True, client=client)
     path = brief_mod.write(cfg, text)
     _print_gaps(gaps)
@@ -282,6 +311,62 @@ def cmd_usage(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_universe(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    if args.action == "import":
+        from datetime import date as _date
+
+        as_of = _date.fromisoformat(args.as_of) if args.as_of else now_ist().date()
+        res = universe_import.import_constituents(conn, args.list, Path(args.file), as_of)
+        print(f"{args.list}: {res['members']} members as of {as_of} ({res['added']} added, {res['removed']} removed)")
+        return 0
+    lists = [args.list] if args.list else [r[0] for r in conn.execute("SELECT DISTINCT list FROM universe_members")]
+    for name in lists:
+        syms = universe.members(conn, (name,))
+        print(f"{name}: {len(syms)}")
+        if args.list:
+            print("  " + " ".join(syms))
+    return 0
+
+
+def cmd_import(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    fund.ensure_ranks(conn, cfg.get("fundamentals.source_ranks"))
+    n = fund.import_csv(conn, Path(args.file), source=args.source)
+    fund.tighten_known_at(conn)
+    print(f"imported {n} values as source {args.source!r}")
+    return 0
+
+
+def cmd_fundamentals(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    sym = args.symbol.upper()
+    shown = False
+    for metric in fund.METRICS:
+        rows = fund.latest(conn, sym, metric, args.period)
+        if rows:
+            shown = True
+            vals = "  ".join(f"{r['period_end'][:7]}: {r['value'] if r['value'] is not None else '-'}" for r in rows)
+            print(f"{metric:<18} {vals}   [{rows[0]['source']}]")
+    if not shown:
+        print(f"No {args.period} fundamentals for {sym}. Run `eqdesk sync fundamentals`.")
+    return 0
+
+
+def cmd_outcomes(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    outc.compute(conn, cfg)
+    rows = conn.execute("SELECT * FROM event_outcomes ORDER BY event_date DESC LIMIT ?", (args.limit,)).fetchall()
+    if not rows:
+        print("No outcomes yet: they need an implied-move snapshot before the event and prices after it.")
+    for r in rows:
+        imp = f"±{r['implied_pct']:.2f}%" if r["implied_pct"] is not None else "n/a"
+        d1 = f"{r['move_1d_pct']:+.2f}%" if r["move_1d_pct"] is not None else "n/a"
+        dx = f"{r['move_to_expiry_pct']:+.2f}%" if r["move_to_expiry_pct"] is not None else "n/a"
+        print(f"{r['event_date']}  {r['event_kind']:<11} {r['underlying']:<10} implied {imp:<8} 1-day {d1:<8} to expiry {dx}")
+    return 0
+
+
 def _print_gaps(gaps: dict[str, str]) -> None:
     bad = {k: v for k, v in gaps.items() if v != "ok"}
     for k, v in sorted(bad.items()):
@@ -298,7 +383,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="show what's configured and the last syncs")
     sp = sub.add_parser("sync", help="pull data from sources")
     sp.add_argument("what", nargs="?", default="all",
-                    choices=["all", "universe", "instruments", "calendar", "filings", "news"])
+                    choices=["all", "universe", "instruments", "calendar", "filings", "news",
+                             "prices", "actions", "fundamentals"])
+    sp.add_argument("--full", action="store_true", help="prices: refetch from prices.history_start")
+    sp.add_argument("--symbols", nargs="*", help="prices: only these symbols")
     tp = sub.add_parser("tag", help="triage filings (rules; --llm to add LLM tags)")
     tp.add_argument("--llm", action="store_true")
     sub.add_parser("implied-move", help="price upcoming events off ATM straddles (needs Kite login)")
@@ -309,14 +397,30 @@ def main(argv: list[str] | None = None) -> int:
     bp.add_argument("--no-llm", action="store_true")
     sub.add_parser("daily", help="sync everything and write the brief")
     sub.add_parser("usage", help="LLM tokens used, by month")
+    up = sub.add_parser("universe", help="show lists, or import an index constituents CSV")
+    up.add_argument("action", choices=["show", "import"])
+    up.add_argument("list", nargs="?", help="list name, e.g. nifty500")
+    up.add_argument("file", nargs="?", help="constituents CSV (import)")
+    up.add_argument("--as-of", help="date the file describes, YYYY-MM-DD (default today)")
+    ip = sub.add_parser("import-fundamentals", help="load a long-format fundamentals CSV")
+    ip.add_argument("file")
+    ip.add_argument("--source", default="manual_csv")
+    fp = sub.add_parser("fundamentals", help="show stored fundamentals for a stock")
+    fp.add_argument("symbol")
+    fp.add_argument("--period", default="Q", choices=["Q", "FY", "TTM"])
+    op = sub.add_parser("outcomes", help="implied versus realised move for past events")
+    op.add_argument("--limit", type=int, default=30)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     cfg = load_config()
     handler = {
         "init": cmd_init, "login": cmd_login, "status": cmd_status, "sync": cmd_sync, "tag": cmd_tag,
         "implied-move": cmd_implied, "calendar": cmd_calendar, "brief": cmd_brief, "daily": cmd_daily,
-        "usage": cmd_usage,
+        "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
+        "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes,
     }[args.cmd]
+    if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
+        p.error("universe import needs a list name and a CSV file")
     return handler(cfg, args)
 
 

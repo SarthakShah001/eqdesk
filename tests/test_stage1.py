@@ -19,8 +19,9 @@ from conftest import FakeBSE, FakeKite
 
 
 def test_migrations_apply_once(conn):
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
-    assert db.migrate(conn) == 1  # idempotent
+    latest = max(n for n, _, _ in db._migrations())
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == latest
+    assert db.migrate(conn) == latest  # idempotent
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"securities", "events", "filings", "filing_tags", "implied_moves", "instruments"} <= tables
 

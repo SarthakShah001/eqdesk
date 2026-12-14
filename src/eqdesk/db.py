@@ -82,3 +82,18 @@ def last_success(conn: sqlite3.Connection, source: str) -> str | None:
         "SELECT started_at FROM sync_log WHERE source=? AND ok=1 ORDER BY id DESC LIMIT 1", (source,)
     ).fetchone()
     return row[0] if row else None
+
+
+def mark_fetched(conn: sqlite3.Connection, source: str, key: str, ok: bool = True, note: str | None = None) -> None:
+    conn.execute(
+        """INSERT INTO fetch_state (source, key, fetched_at, ok, note) VALUES (?,?,?,?,?)
+           ON CONFLICT(source, key) DO UPDATE SET fetched_at=excluded.fetched_at, ok=excluded.ok, note=excluded.note""",
+        (source, key, now_ist().isoformat(), int(ok), note),
+    )
+
+
+def fetched_since(conn: sqlite3.Connection, source: str, key: str, cutoff_iso: str) -> bool:
+    """True if (source, key) was fetched successfully after cutoff."""
+    row = conn.execute("SELECT fetched_at FROM fetch_state WHERE source=? AND key=? AND ok=1",
+                       (source, key)).fetchone()
+    return bool(row and row[0] > cutoff_iso)
