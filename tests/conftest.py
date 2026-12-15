@@ -110,9 +110,33 @@ class FakeKite:
         return {"net": 50000.0, "available": {"cash": 50000.0}}
 
 
+class _FakeResponse:
+    def __init__(self, data):
+        import json
+
+        self.text = json.dumps(data) if data is not None else ""
+
+    def raise_for_status(self):
+        pass
+
+
+class FakeSession:
+    """Stands in for the bse library's requests session: answers BSE API calls from tests/bse_fixture."""
+
+    def __init__(self):
+        from bse_fixture import FakeBseApi
+
+        self.api = FakeBseApi()
+
+    def get(self, url, params=None, timeout=None):
+        name = url.rstrip("/").split("/")[-2]
+        return _FakeResponse(self.api.get(name, **(params or {})))
+
+
 class FakeBSE:
     def __init__(self, today: date):
         self.today = today
+        self.session = FakeSession()
         ts = datetime.combine(today, datetime.min.time()).replace(hour=now_ist().hour) - timedelta(hours=2)
         stamp = ts.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4]
 

@@ -7,7 +7,7 @@ import logging
 import shutil
 import sys
 from pathlib import Path
-from datetime import timedelta
+from datetime import date, timedelta
 
 from . import db, universe
 from .config import Config, load_config, now_ist
@@ -193,7 +193,7 @@ def cmd_sync(cfg: Config, args) -> int:
     what = args.what
     if what in ("all", "universe", "instruments", "filings", "calendar", "prices", "actions", "fundamentals"):
         step_universe(conn, cfg, kite, gaps, force_instruments=(what == "instruments"))
-    bse = _bse_client(cfg, gaps) if what in ("all", "filings", "calendar", "actions", "fundamentals") else None
+    bse = _bse_client(cfg, gaps) if what in ("all", "filings", "calendar", "actions", "fundamentals", "results") else None
     codes = step_codes(conn, bse, gaps) if what in ("all", "filings", "calendar") else {}
     if what in ("all", "actions", "fundamentals"):
         data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
@@ -205,6 +205,12 @@ def cmd_sync(cfg: Config, args) -> int:
         data_run.step_adjust(conn, cfg, gaps)
     if what in ("all", "fundamentals"):
         data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
+    if what in ("all", "results"):
+        syms = (universe.members(conn, tuple(args.list)) if args.list else data_run.data_symbols(conn, cfg))
+        if args.list:
+            print(f"results history for {len(syms)} stocks in {', '.join(args.list)}: about "
+                  f"{len(syms) * 2 * 5 * int(cfg.get('fundamentals.history_years', 6)) * 0.4 / 60:.0f} minutes the first time")
+        data_run.step_results(conn, cfg, bse, step_codes(conn, bse, gaps, syms), gaps)
     if what in ("all", "calendar"):
         gaps.update({f"calendar:{k}": v for k, v in cal.sync_calendar(conn, cfg, bse=bse).items()})
     if what in ("all", "filings"):
@@ -296,8 +302,10 @@ def cmd_daily(cfg: Config, args) -> int:
     data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
     data_run.step_actions(conn, cfg, bse, data_codes, gaps)
     data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
+    data_run.step_results(conn, cfg, bse, data_codes, gaps)
     data_run.step_adjust(conn, cfg, gaps)
     data_run.step_outcomes(conn, cfg, gaps)
+    data_run.step_grades(conn, cfg, gaps)
     step_pages(conn, cfg, gaps)
     step_portfolio(conn, cfg, kite, gaps)
     text = _render_brief(conn, cfg, gaps, use_llm=True, client=client)
@@ -359,6 +367,37 @@ def cmd_fundamentals(cfg: Config, args) -> int:
             print(f"{metric:<18} {vals}   [{rows[0]['source']}]")
     if not shown:
         print(f"No {args.period} fundamentals for {sym}. Run `eqdesk sync fundamentals`.")
+    return 0
+
+
+def cmd_grades(cfg: Config, args) -> int:
+    from .quant import backtest, grades
+
+    conn = db.connect(cfg.db_path)
+    if args.backtest:
+        lists = args.list or list(cfg.get("grades.lists", ["nifty500", "watchlist", "holdings"]))
+        syms = grades.universe_for(conn, lists)
+        end = date.fromisoformat(args.end) if args.end else now_ist().date()
+        start = date.fromisoformat(args.start) if args.start else end.replace(year=end.year - 3)
+        print(f"backtesting {len(syms)} stocks, {start} to {end} ...")
+        r = backtest.run(conn, syms, start, end, int(cfg.get("grades.min_peers", 8)), progress=print)
+        md = backtest.to_markdown(r)
+        out = cfg.reports_dir / "grades_backtest.md"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(md, encoding="utf-8")
+        print(md)
+        print(f"written to {out}")
+        return 0
+    gaps: dict[str, str] = {}
+    data_run.step_grades(conn, cfg, gaps)
+    as_of, table = grades.latest_table(conn)
+    rows = sorted(table.items(), key=lambda kv: -(kv[1].get("composite")["score"] or -1) if kv[1].get("composite") else 1)
+    print(f"{'stock':<14}" + "".join(f"{f[:6]:>8}" for f in grades.FACTOR_ORDER) + f"{'overall':>9}  peers")
+    for sym, facs in rows[: args.top]:
+        cells = "".join(f"{(facs[f]['grade'] or '-') if f in facs else '-':>8}" for f in grades.FACTOR_ORDER)
+        c = facs.get("composite")
+        print(f"{sym:<14}{cells}{(c['grade'] or '-') if c else '-':>9}  {c['peer_group'] if c else ''} ({c['n_peers'] if c else 0})")
+    _print_gaps(gaps)
     return 0
 
 
@@ -514,9 +553,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("sync", help="pull data from sources")
     sp.add_argument("what", nargs="?", default="all",
                     choices=["all", "universe", "instruments", "calendar", "filings", "news",
-                             "prices", "actions", "fundamentals"])
+                             "prices", "actions", "fundamentals", "results"])
     sp.add_argument("--full", action="store_true", help="prices: refetch from prices.history_start")
     sp.add_argument("--symbols", nargs="*", help="prices: only these symbols")
+    sp.add_argument("--list", nargs="*", help="results: these universe lists (e.g. nifty500) instead of watchlist+holdings")
     tp = sub.add_parser("tag", help="triage filings (rules; --llm to add LLM tags)")
     tp.add_argument("--llm", action="store_true")
     sub.add_parser("implied-move", help="price upcoming events off ATM straddles (needs Kite login)")
@@ -550,6 +590,12 @@ def main(argv: list[str] | None = None) -> int:
     tb.add_argument("files", nargs="+")
     tb.add_argument("--manual", action="store_true",
                     help="a hand-made CSV (symbol, trade_date, trade_type, quantity, price) for IPO allotments or transfers")
+    gp = sub.add_parser("grades", help="factor grades for the universe (--backtest to test them on past months)")
+    gp.add_argument("--backtest", action="store_true")
+    gp.add_argument("--start", help="backtest start, YYYY-MM-DD (default 3 years ago)")
+    gp.add_argument("--end", help="backtest end (default today)")
+    gp.add_argument("--list", nargs="*", help="universe lists (default grades.lists in settings)")
+    gp.add_argument("--top", type=int, default=60)
     op = sub.add_parser("outcomes", help="implied versus realised move for past events")
     op.add_argument("--limit", type=int, default=30)
     args = p.parse_args(argv)
@@ -561,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
+        "grades": cmd_grades,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

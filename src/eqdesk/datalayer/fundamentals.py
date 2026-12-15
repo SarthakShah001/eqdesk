@@ -35,6 +35,12 @@ METRICS: dict[str, str] = {
     # banks and NBFCs
     "nii": "inr_cr", "nim_pct": "pct", "gnpa_pct": "pct", "nnpa_pct": "pct", "deposits": "inr_cr",
     "advances": "inr_cr", "casa_pct": "pct", "car_pct": "pct",
+    # stage 6: full results lines from BSE
+    "interest_earned": "inr_cr", "interest_expended": "inr_cr", "employee_cost": "inr_cr", "exceptional": "inr_cr",
+    "provisions": "inr_cr", "equity_capital": "inr_cr", "reserves": "inr_cr", "face_value": "inr",
+    "gnpa_amt": "inr_cr", "nnpa_amt": "inr_cr", "cet1_pct": "pct", "roa_pct": "pct",
+    # ownership
+    "promoter_pct": "pct", "public_pct": "pct", "fii_pct": "pct", "dii_pct": "pct", "pledged_pct": "pct",
 }
 
 
@@ -57,7 +63,7 @@ class FundamentalsSource(Protocol):
     def fetch(self, symbol: str, bse_code: str | None) -> list[FundamentalRow]: ...
 
 
-DEFAULT_RANKS = {"manual_csv": 10, "xbrl": 20, "bse_snapshot": 50}
+DEFAULT_RANKS = {"manual_csv": 10, "xbrl": 20, "bse_results": 30, "bse_snapshot": 50}
 
 
 def ensure_ranks(conn: sqlite3.Connection, ranks: dict[str, int] | None = None) -> None:

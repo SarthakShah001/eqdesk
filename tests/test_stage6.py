@@ -1,0 +1,186 @@
+"""Stage 6: BSE results history, profile and peers; factor grades."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eqdesk.datalayer import bse_results as br
+from eqdesk.datalayer import fundamentals as fund
+
+from bse_fixture import FakeBseApi
+
+
+def test_quarter_ids():
+    assert br.qid_for(date(2026, 9, 30)) == "131"
+    assert br.qid_for(date(2018, 12, 31)) == "100"
+    assert br.qid_for(date(2011, 6, 30)) == "70"
+    assert br.qid_for(date(2026, 3, 31), fy=True) == "129.50"
+    plan = br.wanted_periods(date(2026, 12, 15), 2)
+    assert plan[0] == ("131", date(2026, 9, 30), "Q")
+    assert ("129.50", date(2026, 3, 31), "FY") in plan
+    assert len([p for p in plan if p[2] == "Q"]) == 8 and len([p for p in plan if p[2] == "FY"]) == 2
+
+
+def test_deadline_known_at():
+    assert br.deadline_known_at(date(2026, 9, 30), "Q") == date(2026, 11, 15)
+    assert br.deadline_known_at(date(2026, 3, 31), "FY") == date(2026, 5, 31)
+    assert br.deadline_known_at(date(2020, 3, 31), "Q") == date(2020, 8, 4)
+
+
+def test_canonical_mapping_infy():
+    api = FakeBseApi()
+    p = br.parse_detailed(br.bse_api.results_detailed(api, "500209", "128"))
+    assert br.period_type_of(p) == "Q" and p["end"] == date(2025, 12, 31)
+    m = br.canonical(p, 10.0)
+    assert m["revenue"] == pytest.approx(37996.0)
+    assert m["expenses"] == pytest.approx(29456.0) and m["tax"] == pytest.approx(2308.0)
+    assert m["exceptional"] == pytest.approx(-1146.0)
+    assert m["net_profit"] == pytest.approx(7363.0) and m["eps"] == pytest.approx(17.85)
+    # EBITDA = PBT + finance + depreciation - other income - exceptional
+    assert m["ebitda"] == pytest.approx(9671.0 + 45 + 585 - 2277 + 1146)
+    assert m["opm_pct"] == pytest.approx(m["ebitda"] / 37996 * 100)
+
+
+def test_canonical_mapping_bank():
+    api = FakeBseApi()
+    p = br.parse_detailed(br.bse_api.results_detailed(api, "500180", "131"))
+    m = br.canonical(p, 10.0)
+    assert m["revenue"] == m["interest_earned"] == pytest.approx(83426.6)
+    assert m["nii"] == pytest.approx(83426.6 - 48807.42)
+    assert m["gnpa_pct"] == pytest.approx(1.11) and m["nnpa_pct"] == pytest.approx(0.37)
+    assert m["provisions"] == pytest.approx(3573.62) and m["roa_pct"] == pytest.approx(0.45)
+    assert m["eps"] == pytest.approx(12.66) and m["face_value"] == 1.0
+    assert "opm_pct" not in m          # banks get no EBITDA margin
+
+
+def test_consolidated_parse_and_unit():
+    api = FakeBseApi()
+    p = br.parse_consolidated(br.bse_api.results_consolidated(api, "500209", "131"))
+    assert p["unit"] == "million"
+    m = br.canonical(p, br.UNIT_FACTORS[p["unit"]])
+    assert m["revenue"] == pytest.approx(49244.0)
+    assert m["net_profit"] == pytest.approx(7838.0)       # after minority interest line wins
+    assert m["eps"] is None
+
+
+def test_calibrate_units():
+    api = FakeBseApi()
+    p = br.parse_detailed(br.bse_api.results_detailed(api, "500209", "131"))
+    assert br.calibrate(br.bse_api.results_summary(api, "500209"), {p["end"]: p}) == "million"
+    assert br.calibrate({}, {p["end"]: p}) is None
+
+
+def test_sync_history_and_profile(conn):
+    api = FakeBseApi()
+    st = br.sync_history(conn, api, "INFY", "500209", "Infosys Ltd", years=2, today=date(2026, 12, 15))
+    assert st["unit"] == "million"
+    rev = fund.latest(conn, "INFY", "revenue", "Q", limit=8)
+    assert len(rev) == 8 and rev[0]["period_end"] == "2026-09-30"
+    assert rev[0]["basis"] == "consolidated" and rev[0]["value"] == pytest.approx(49244.0)
+    std = conn.execute("SELECT value, known_at FROM fundamentals WHERE symbol='INFY' AND metric='revenue' "
+                       "AND basis='standalone' AND period_end='2026-09-30'").fetchone()
+    assert std["value"] == pytest.approx(40719.0) and std["known_at"].startswith("2026-11-15")
+    fy = fund.latest(conn, "INFY", "eps", "FY", limit=1)
+    assert fy[0]["value"] == pytest.approx(70.87)
+    lines = conn.execute("SELECT COUNT(*) FROM results_lines WHERE symbol='INFY' AND basis='standalone' "
+                         "AND period_end='2026-09-30' AND period_type='Q'").fetchone()[0]
+    assert lines >= 15
+    # second run asks only for the recent periods again, nothing old
+    n_before = len(api.calls)
+    br.sync_history(conn, api, "INFY", "500209", "Infosys Ltd", years=2, today=date(2026, 12, 15))
+    detailed = [c for c in api.calls[n_before:] if c[0] == "Corp_detailedResult_Transpose_ng"]
+    assert {c[1]["Qtr"] for c in detailed} <= {"131", "130", "129", "129.50"}
+
+    br.sync_profile(conn, api, "INFY", "500209")
+    prof = conn.execute("SELECT * FROM stock_profile WHERE symbol='INFY'").fetchone()
+    assert prof["sector"] == "Information Technology" and prof["mcap_cr"] == pytest.approx(475056.28)
+    assert prof["pe"] == pytest.approx(15.58)
+    prom = fund.latest(conn, "INFY", "promoter_pct", "Q", limit=2)
+    assert [r["value"] for r in prom] == [13.90, 13.82]
+    fii = fund.latest(conn, "INFY", "fii_pct", "Q", limit=1)
+    assert fii[0]["value"] == pytest.approx(1350 / 4150 * 100)
+    peers = conn.execute("SELECT peer_name FROM peers WHERE symbol='INFY' ORDER BY pos").fetchall()
+    assert [r[0] for r in peers] == ["INFY", "TCS"]
+
+
+# ------------------------------------------------------------------ grades
+
+from eqdesk.quant import backtest, grades, inputs  # noqa: E402
+
+import synth  # noqa: E402
+
+TODAY = date(2026, 12, 15)
+
+
+def test_percentiles_ties_and_direction():
+    p = grades.percentiles({"a": 1, "b": 2, "c": 2, "d": 3})
+    assert p["a"] == 12.5 and p["b"] == p["c"] == 50.0 and p["d"] == 87.5
+    q = grades.percentiles({"a": 1, "b": 3}, higher_better=False)
+    assert q["a"] > q["b"]
+    assert grades.letter(96) == "A+" and grades.letter(50) == "B-" and grades.letter(1) == "F"
+
+
+@pytest.fixture
+def synth_panel(conn):
+    synth.build(conn, TODAY)
+    syms = grades.universe_for(conn, ["nifty500"])
+    return inputs.Panel(conn, syms), syms
+
+
+def test_measures_point_in_time(conn, synth_panel):
+    p, _ = synth_panel
+    m = inputs.measures(p, "FASTGROW", TODAY)
+    assert m["revenue_growth"] == pytest.approx(45.0, abs=1.0)
+    assert m["pe"] == pytest.approx(45, rel=0.02)
+    assert m["opm"] == pytest.approx(20.0)
+    # before the Sep-26 quarter was known (deadline 15 Nov), the latest TTM ends Jun-26
+    early = inputs.measures(p, "FASTGROW", date(2026, 11, 1))
+    assert early["revenue_growth"] == pytest.approx(45.0, abs=1.0)
+    assert p.ttm("FASTGROW", "revenue", "standalone", date(2026, 11, 1)) < p.ttm("FASTGROW", "revenue", "standalone", TODAY)
+    assert inputs.measures(p, "GOODBANK", TODAY)["nii_growth"] is not None
+    assert p.peer_group("GOODBANK", TODAY) == inputs.BANK
+
+
+def test_grades_rank_the_obvious_leaders(conn, synth_panel):
+    p, _ = synth_panel
+    res = grades.compute(p, TODAY, live=False, min_peers=8)
+    top = lambda f: max((s for s in res if res[s][f]["score"] is not None and res[s][f]["peer_group"] != inputs.BANK),
+                        key=lambda s: res[s][f]["score"])
+    assert top("growth") == "FASTGROW"
+    assert top("valuation") == "CHEAPCO"
+    assert top("profitability") == "RICHMARG"
+    assert top("momentum") == "ROCKET"
+    assert res["LAGGARD"]["composite"]["grade"] in ("D", "D+", "F", "C-")
+    assert res["FASTGROW"]["growth"]["peer_group"] == "Information Technology"
+    assert res["FASTGROW"]["growth"]["n_peers"] == 12
+    # a 2-stock sector is ranked against all non-bank stocks
+    assert res["TINYA"]["growth"]["peer_group"] == "All stocks"
+    # banks on bank measures, among themselves
+    assert res["GOODBANK"]["profitability"]["peer_group"] == inputs.BANK
+    assert res["GOODBANK"]["profitability"]["score"] > res["BADBANK"]["profitability"]["score"]
+    assert "gnpa_pct" in res["GOODBANK"]["profitability"]["detail"]
+
+
+def test_grades_run_and_store(conn, cfg):
+    synth.build(conn, TODAY)
+    out = grades.run(conn, cfg, TODAY)
+    assert out["graded"] >= 15
+    g = grades.latest_for(conn, "ROCKET")
+    assert g["momentum"]["grade"] in ("A+", "A") and g["composite"]["score"] is not None
+    as_of, table = grades.latest_table(conn)
+    assert as_of == TODAY.isoformat() and "CHEAPCO" in table
+
+
+def test_backtest_runs_point_in_time(conn):
+    synth.build(conn, TODAY)
+    syms = grades.universe_for(conn, ["nifty500"])
+    r = backtest.run(conn, syms, date(2026, 6, 1), date(2026, 11, 30))
+    assert r["counts"] and all(n >= 10 for _, n in r["counts"])
+    mom = r["summary"]["momentum"]
+    assert mom and mom["months"] >= 4
+    # ROCKET's steady climb puts it in the top momentum quintile; the synthetic trends persist
+    assert mom["quintile_avg"][4] > mom["quintile_avg"][0]
+    md = backtest.to_markdown(r)
+    assert "| momentum |" in md and "survivorship" in md

@@ -53,7 +53,19 @@ fundamentals:
   sources: [bse_snapshot]       # run in this order; add paid sources here later
   refresh_days: 7
   # Lower rank wins when sources disagree. manual_csv is any long-format import.
-  source_ranks: {manual_csv: 10, xbrl: 20, bse_snapshot: 50}
+  source_ranks: {manual_csv: 10, xbrl: 20, bse_results: 30, bse_snapshot: 50}
+  # Full results history from BSE's API (free): quarters and years back this far, both
+  # standalone and consolidated. First run per stock ~60 requests; after that only new quarters.
+  history_years: 6
+  results_refresh_days: 1
+  bse_pause_seconds: 0.35       # between BSE requests; be polite
+
+grades:
+  # Universe the grades rank within. Sector-relative grades need breadth: import the
+  # Nifty 500 list (eqdesk universe import nifty500 FILE) and run eqdesk sync results --list nifty500.
+  lists: [nifty500, watchlist, holdings]
+  min_peers: 8                  # smaller sectors are ranked against all non-bank stocks
+  weights: {valuation: 1, growth: 1, profitability: 1, momentum: 1, earnings: 1}
 
 portfolio:
   benchmark: "NIFTY 50"         # price index; the comparison excludes its dividends
