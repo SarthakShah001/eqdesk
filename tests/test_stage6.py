@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -184,3 +184,96 @@ def test_backtest_runs_point_in_time(conn):
     assert mom["quintile_avg"][4] > mom["quintile_avg"][0]
     md = backtest.to_markdown(r)
     assert "| momentum |" in md and "survivorship" in md
+
+
+# ------------------------------------------------------------------ whole market from Kite
+
+from datetime import datetime  # noqa: E402
+
+from eqdesk import universe  # noqa: E402
+from eqdesk.config import IST  # noqa: E402
+from eqdesk.datalayer import prices  # noqa: E402
+
+from conftest import FakeKite  # noqa: E402
+
+
+def _instruments(conn, rows):
+    conn.executemany("INSERT INTO instruments (instrument_token, exchange_token, tradingsymbol, name, exchange, segment, "
+                     "instrument_type, expiry, strike, lot_size, tick_size, synced_on) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     [(t, "", s, n, "NSE", seg, "EQ", "", 0, 1, 0.05, "2026-12-15") for t, s, n, seg in rows])
+    conn.commit()
+
+
+def test_nse_equities_filter(conn):
+    _instruments(conn, [(1, "GRASIM", "GRASIM INDUSTRIES", "NSE"), (2, "HDFCSILVER", "HDFC SILVER ETF", "NSE"),
+                        (3, "TOP100INAV", "ZERODHAAMC - TOP100INAV", "NSE"), (4, "ABC-SM", "ABC SME", "NSE"),
+                        (5, "NIFTYBEES", "NIP IND ETF NIFTY BEES", "NSE"), (6, "NAZARA", "NAZARA TECHNOLOGIES", "NSE"),
+                        (7, "NIFTY 50", "NIFTY 50", "INDICES")])
+    assert [s for s, _, _ in universe.nse_equities(conn)] == ["GRASIM", "NAZARA"]
+    assert universe.sync_nse_list(conn) == 2
+    assert universe.members(conn, ("nse_all",)) == ["GRASIM", "NAZARA"]
+
+
+class QuoteKite(FakeKite):
+    def __init__(self, today, ts):
+        super().__init__(today)
+        self.ts = ts
+        self.qcalls = []
+
+    def quote(self, keys):
+        keys = list(keys)
+        self.qcalls.append(keys)
+        return {k: {"last_price": 100.0 + i, "last_trade_time": self.ts, "volume": 5000,
+                    "ohlc": {"open": 99.0, "high": 102.0, "low": 98.0, "close": 99.5}} for i, k in enumerate(keys)}
+
+
+def test_quote_candles_batches_and_waits_for_close():
+    ts = datetime(2026, 12, 15, 15, 29, 59, tzinfo=IST)
+    k = QuoteKite(date(2026, 12, 15), ts)
+    syms = [f"S{i}" for i in range(1203)]
+    early = prices.quote_candles(k, syms, now=datetime(2026, 12, 15, 14, 0, tzinfo=IST), sleep=lambda s: None)
+    assert early == {} and len(k.qcalls) == 3 and max(len(c) for c in k.qcalls) == 500
+    late = prices.quote_candles(k, syms, now=datetime(2026, 12, 15, 16, 0, tzinfo=IST), sleep=lambda s: None)
+    assert len(late) == 1203 and late["S0"] == {"date": "2026-12-15", "open": 99.0, "high": 102.0, "low": 98.0,
+                                                 "close": 100.0, "volume": 5000}
+
+
+def test_sync_prices_uses_quotes_only_without_a_gap(conn, cfg):
+    today = date(2026, 12, 15)
+    _instruments(conn, [(11, "AAA", "AAA LTD", "NSE"), (12, "BBB", "BBB LTD", "NSE"), (13, "CCC", "CCC LTD", "NSE"),
+                        (99, "NIFTY 50", "NIFTY 50", "INDICES")])
+    k = FakeKite(today)
+    # index and AAA complete to Fri 11 Dec; BBB stops at Wed 9 Dec (a gap); CCC has no history yet
+    for sym, last in (("NIFTY 50", date(2026, 12, 11)), ("AAA", date(2026, 12, 11)), ("BBB", date(2026, 12, 9))):
+        prices.store_candles(conn, sym, [{"date": d.isoformat(), "close": 10.0, "volume": 1}
+                                         for d in (date(2026, 12, 7) + timedelta(days=i) for i in range(5)) if d <= last])
+        conn.execute("INSERT INTO price_sync_state (symbol, instrument_token, first_date, last_date, synced_at) "
+                     "VALUES (?,?,?,?,?)", (sym, 1, "2026-12-07", last.isoformat(), "x"))
+    conn.commit()
+    q = {s: {"date": "2026-12-14", "open": 1, "high": 1, "low": 1, "close": 50.0, "volume": 9} for s in ("AAA", "BBB", "CCC")}
+    st = prices.sync_prices(conn, cfg, k, ["AAA", "BBB", "CCC"], quotes=q, max_requests=1, sleep=lambda s: None)
+    assert st["from_quotes"] == 1                       # AAA: Mon quote follows Fri, nothing missing
+    src = conn.execute("SELECT source, close FROM prices_daily WHERE symbol='AAA' AND date='2026-12-14'").fetchone()
+    assert tuple(src) == ("kite_quote", 50.0)
+    assert st["requests"] == 1 and st["deferred"] == 1  # BBB fills its gap from history; CCC waits for the next run
+    assert conn.execute("SELECT COUNT(*) FROM prices_daily WHERE symbol='CCC'").fetchone()[0] == 0
+
+
+def test_liquid_list_by_traded_value(conn):
+    from datetime import timedelta as td
+
+    _instruments(conn, [(i, f"S{i}", f"S{i} LTD", "NSE") for i in range(1, 7)])
+    universe.sync_nse_list(conn)
+    start = date(2026, 9, 1)
+    for i in range(1, 7):
+        rows = []
+        for k in range(60):
+            d = start + td(days=k)
+            rows.append({"date": d.isoformat(), "close": 100.0, "volume": 1000 * i if i != 6 else 10**7})
+        prices.store_candles(conn, f"S{i}", rows[: (30 if i == 6 else 60)])   # S6 too few sessions
+    conn.commit()
+    chosen = universe.build_liquid_list(conn, top=3, sessions=60, list_name="liquid3", min_sessions=40)
+    assert chosen == ["S5", "S4", "S3"]
+    assert universe.members(conn, ("liquid3",)) == ["S3", "S4", "S5"]
+    hist = conn.execute("SELECT COUNT(*) FROM universe_history WHERE list='liquid3' AND to_date IS NULL").fetchone()[0]
+    assert hist == 3

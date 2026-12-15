@@ -131,7 +131,7 @@ def universe_for(conn: sqlite3.Connection, lists: list[str]) -> list[str]:
 
 def run(conn: sqlite3.Connection, cfg, as_of: date | None = None) -> dict:
     as_of = as_of or now_ist().date()
-    lists = list(cfg.get("grades.lists", ["nifty500", "watchlist", "holdings"]) or [])
+    lists = list(cfg.get("grades.lists", ["liquid500", "nifty500", "watchlist", "holdings"]) or [])
     syms = universe_for(conn, lists)
     from datetime import timedelta
 

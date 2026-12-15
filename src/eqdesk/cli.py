@@ -370,12 +370,45 @@ def cmd_fundamentals(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_backfill(cfg: Config, args) -> int:
+    """One-off, resumable: whole-market price history from Kite, then results history from BSE for the
+    liquid list, corporate actions, split adjustment and grades. Safe to stop and rerun."""
+    conn = db.connect(cfg.db_path)
+    gaps: dict[str, str] = {}
+    kite, why = _kite_or_reason(cfg)
+    if why:
+        print(f"Needs a Kite login first: {why}. Run `eqdesk login`.")
+        return 1
+    step_universe(conn, cfg, kite, gaps)
+    print("1/4 prices: every NSE equity from 2010 (about an hour the first time; resumes where it stopped)")
+    data_run.step_prices(conn, cfg, kite, gaps, broad=True, broad_budget=None)
+    if args.prices_only:
+        _print_gaps(gaps)
+        return 0
+    top = int(cfg.get("universe.liquid_top", 500))
+    syms = list(dict.fromkeys(universe.members(conn, (f"liquid{top}",)) + data_run.data_symbols(conn, cfg)))
+    bse = _bse_client(cfg, gaps)
+    codes = step_codes(conn, bse, gaps, syms)
+    print(f"2/4 corporate actions for {len(syms)} stocks (splits and bonuses, for adjusted prices)")
+    data_run.step_actions(conn, cfg, bse, codes, gaps)
+    data_run.step_adjust(conn, cfg, gaps)
+    if not args.skip_results:
+        years = int(cfg.get("fundamentals.history_years", 6))
+        print(f"3/4 results history from BSE for {len(syms)} stocks, {years} years, standalone and consolidated: "
+              f"up to {len(syms) * years * 10 * 0.4 / 3600:.1f} hours the first time (resumes where it stopped)")
+        data_run.step_results(conn, cfg, bse, codes, gaps)
+    print("4/4 grades")
+    data_run.step_grades(conn, cfg, gaps)
+    _print_gaps(gaps)
+    return 0
+
+
 def cmd_grades(cfg: Config, args) -> int:
     from .quant import backtest, grades
 
     conn = db.connect(cfg.db_path)
     if args.backtest:
-        lists = args.list or list(cfg.get("grades.lists", ["nifty500", "watchlist", "holdings"]))
+        lists = args.list or list(cfg.get("grades.lists", ["liquid500", "nifty500", "watchlist", "holdings"]))
         syms = grades.universe_for(conn, lists)
         end = date.fromisoformat(args.end) if args.end else now_ist().date()
         start = date.fromisoformat(args.start) if args.start else end.replace(year=end.year - 3)
@@ -590,6 +623,9 @@ def main(argv: list[str] | None = None) -> int:
     tb.add_argument("files", nargs="+")
     tb.add_argument("--manual", action="store_true",
                     help="a hand-made CSV (symbol, trade_date, trade_type, quantity, price) for IPO allotments or transfers")
+    bf = sub.add_parser("backfill", help="one-off: whole-market price history, results history for the liquid 500, grades")
+    bf.add_argument("--prices-only", action="store_true")
+    bf.add_argument("--skip-results", action="store_true", help="prices, actions and grades only")
     gp = sub.add_parser("grades", help="factor grades for the universe (--backtest to test them on past months)")
     gp.add_argument("--backtest", action="store_true")
     gp.add_argument("--start", help="backtest start, YYYY-MM-DD (default 3 years ago)")
@@ -607,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
-        "grades": cmd_grades,
+        "grades": cmd_grades, "backfill": cmd_backfill,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

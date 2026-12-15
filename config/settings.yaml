@@ -44,6 +44,20 @@ prices:
   history_start: "2010-01-01"   # first backfill reaches back to here
   # Lists whose stocks get daily candles; index prices (implied_move.index_underlyings) always do.
   lists: [watchlist, holdings, nifty500]
+  # The whole NSE market (every listed equity in Kite's instrument list, no ETFs or bonds).
+  # Daily: today's candle for all of them from ~6 batched quote calls after 15:40 IST.
+  # History for stocks not yet backfilled: at most broad_daily_requests per run (~0.35 s each),
+  # so the backfill spreads over a few days; `eqdesk backfill` does it in one go (~1 hour).
+  broad_lists: [nse_all]
+  broad_daily_requests: 900
+  # Index history from Kite as well: the dashboard strip, benchmarks and sector-relative views.
+  # Names as Kite lists them (NSE, segment INDICES); unknown names are reported, not fatal.
+  indices: ["NIFTY 50", "NIFTY BANK", "NIFTY 500", "NIFTY NEXT 50", "NIFTY MIDCAP 150", "NIFTY SMLCAP 250",
+            "NIFTY IT", "NIFTY PHARMA", "NIFTY AUTO", "NIFTY FMCG", "NIFTY METAL", "NIFTY REALTY", "NIFTY ENERGY",
+            "NIFTY FIN SERVICE", "NIFTY PSU BANK", "NIFTY PVT BANK", "NIFTY MEDIA", "NIFTY INFRA",
+            "NIFTY CONSUMPTION", "NIFTY HEALTHCARE", "INDIA VIX",
+            # NSE's own factor indices: benchmarks for the grades backtest
+            "NIFTY200MOMENTM30", "NIFTY200 VALUE 30", "NIFTY100 QUALTY30", "NIFTY ALPHA 50", "NIFTY500 EQUAL WEIGHT"]
 
 corporate_actions:
   history_start: "2010-01-01"
@@ -60,10 +74,13 @@ fundamentals:
   results_refresh_days: 1
   bse_pause_seconds: 0.35       # between BSE requests; be polite
 
+universe:
+  liquid_top: 500               # 'liquid500': top stocks by median traded value, rebuilt from Kite candles
+
 grades:
   # Universe the grades rank within. Sector-relative grades need breadth: import the
   # Nifty 500 list (eqdesk universe import nifty500 FILE) and run eqdesk sync results --list nifty500.
-  lists: [nifty500, watchlist, holdings]
+  lists: [liquid500, nifty500, watchlist, holdings]
   min_peers: 8                  # smaller sectors are ranked against all non-bank stocks
   weights: {valuation: 1, growth: 1, profitability: 1, momentum: 1, earnings: 1}
 

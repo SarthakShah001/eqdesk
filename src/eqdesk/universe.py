@@ -125,3 +125,79 @@ def resolve_codes(conn: sqlite3.Connection, symbols: list[str],
 def symbol_for_bse_code(conn: sqlite3.Connection, code: str) -> str | None:
     row = conn.execute("SELECT symbol FROM securities WHERE bse_code=?", (str(code),)).fetchone()
     return row[0] if row else None
+
+
+# ---------------------------------------------------------------- whole-market lists from Kite
+
+FUND_WORDS = ("ETF", " NAV", "INAV", "BEES", "LIQUID", "MUTUAL FUND", "AMC -", "AMC-", " FOF", "GILT", "SDL ", "BHARATBOND")
+
+
+def nse_equities(conn: sqlite3.Connection) -> list[tuple[str, str | None, int]]:
+    """Listed NSE equities from Kite's instrument list: EQ series only (no -BE/-SM/bond suffixes), no ETFs or fund NAVs."""
+    rows = conn.execute(
+        """SELECT tradingsymbol, name, instrument_token FROM instruments
+           WHERE exchange='NSE' AND segment='NSE' AND instrument_type='EQ' AND instr(tradingsymbol, '-')=0
+           ORDER BY tradingsymbol""").fetchall()
+    out = []
+    for sym, name, tok in rows:
+        up_name, up_sym = (name or "").upper(), sym.upper()
+        if any(w in up_name for w in FUND_WORDS) or up_sym.endswith(("INAV", "NAV", "BEES", "ETF", "IETF")):
+            continue
+        out.append((sym, name, tok))
+    return out
+
+
+def sync_nse_list(conn: sqlite3.Connection, list_name: str = "nse_all") -> int:
+    """Refresh the whole-market list from the instrument snapshot (needs `eqdesk sync instruments` first)."""
+    eq = nse_equities(conn)
+    if not eq:
+        return 0
+    now = now_ist().isoformat()
+    conn.executemany("INSERT OR IGNORE INTO securities (symbol, updated_at) VALUES (?, ?)", [(s, now) for s, _, _ in eq])
+    conn.executemany("UPDATE securities SET name=COALESCE(name, ?), nse_token=? WHERE symbol=?",
+                     [(n, t, s) for s, n, t in eq])
+    set_members(conn, list_name, [s for s, _, _ in eq])
+    return len(eq)
+
+
+def build_liquid_list(conn: sqlite3.Connection, top: int = 500, sessions: int = 63, list_name: str = "liquid500",
+                      source_list: str = "nse_all", min_sessions: int = 40) -> list[str]:
+    """Top stocks by median daily traded value (close x volume) over the last `sessions` trading days.
+
+    Built from Kite candles alone, so it needs no index file from NSE. It is a
+    liquidity list, not an index: it changes as trading does, and its history is
+    kept in universe_history so backtests can use it as it stood.
+    """
+    end = conn.execute("SELECT MAX(date) FROM prices_daily WHERE symbol='NIFTY 50'").fetchone()[0] \
+        or conn.execute("SELECT MAX(date) FROM prices_daily").fetchone()[0]
+    if not end:
+        return []
+    days = [r[0] for r in conn.execute(
+        "SELECT DISTINCT date FROM prices_daily WHERE date<=? ORDER BY date DESC LIMIT ?", (end, sessions))]
+    if not days:
+        return []
+    start = days[-1]
+    members = {r[0] for r in conn.execute("SELECT symbol FROM universe_members WHERE list=?", (source_list,))}
+    tv: dict[str, list[float]] = {}
+    for sym, close, vol in conn.execute(
+            "SELECT symbol, close, volume FROM prices_daily WHERE date BETWEEN ? AND ? AND volume IS NOT NULL",
+            (start, end)):
+        if sym in members:
+            tv.setdefault(sym, []).append(close * vol)
+    med = {}
+    for s, v in tv.items():
+        if len(v) >= min_sessions:
+            v.sort()
+            med[s] = v[len(v) // 2]
+    chosen = sorted(med, key=lambda s: -med[s])[:top]
+    old = {r[0] for r in conn.execute("SELECT symbol FROM universe_members WHERE list=?", (list_name,))}
+    set_members(conn, list_name, chosen)
+    # membership history for point-in-time backtests
+    for s in set(chosen) - old:
+        conn.execute("INSERT OR IGNORE INTO universe_history (list, symbol, from_date, source) VALUES (?,?,?,?)",
+                     (list_name, s, end, "kite_liquidity"))
+    for s in old - set(chosen):
+        conn.execute("UPDATE universe_history SET to_date=? WHERE list=? AND symbol=? AND to_date IS NULL",
+                     (end, list_name, s))
+    conn.commit()
+    return chosen

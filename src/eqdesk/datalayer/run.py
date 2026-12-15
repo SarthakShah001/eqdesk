@@ -19,15 +19,56 @@ def data_symbols(conn: sqlite3.Connection, cfg: Config) -> list[str]:
     return syms
 
 
-def step_prices(conn, cfg, kite, gaps, symbols=None, full=False, progress=print):
+def step_prices(conn, cfg, kite, gaps, symbols=None, full=False, progress=print, broad: bool | None = None,
+                broad_budget: int | None = -1):
+    """Indices, then followed stocks, then (broad) the whole NSE market.
+
+    The whole market updates from ~6 batched quote calls after the close; history
+    requests for stocks not yet backfilled are capped per run (prices.broad_daily_requests)
+    unless broad_budget=None, which backfills everything (`eqdesk backfill`).
+    """
     if kite is None:
         gaps["prices"] = "skipped: not logged in to Kite"
         return
-    syms = list(symbols or data_symbols(conn, cfg))
-    syms += [s for s in prices.index_price_symbols(cfg).values() if s not in syms]
-    stats = prices.sync_prices(conn, cfg, kite, syms, full=full, progress=progress)
-    print(f"prices: {stats['candles']} candles for {stats['symbols']} symbols in {stats['requests']} requests")
-    gaps["prices"] = _problems(stats["problems"])
+    if symbols:
+        stats = prices.sync_prices(conn, cfg, kite, list(symbols), full=full, progress=progress)
+        print(f"prices: {stats['candles']} candles for {stats['symbols']} symbols in {stats['requests']} requests")
+        gaps["prices"] = _problems(stats["problems"])
+        return
+    idx = list(dict.fromkeys(list(prices.index_price_symbols(cfg).values()) + list(cfg.get("prices.indices") or [])))
+    st_idx = prices.sync_prices(conn, cfg, kite, idx, full=full)
+    followed = [s for s in data_symbols(conn, cfg) if s not in idx]
+    st = prices.sync_prices(conn, cfg, kite, followed, full=full, progress=progress)
+    print(f"prices: {st['candles'] + st_idx['candles']} candles for {st['symbols']} stocks and "
+          f"{st_idx['symbols']} indices in {st['requests'] + st_idx['requests']} requests")
+    problems = {**{k: v for k, v in st_idx["problems"].items()}, **st["problems"]}
+    if broad is None:
+        broad = bool(cfg.get("prices.broad_lists"))
+    if broad:
+        n = universe.sync_nse_list(conn)
+        have = set(followed) | set(idx)
+        allsyms = [s for s in universe.members(conn, tuple(cfg.get("prices.broad_lists") or ["nse_all"])) if s not in have]
+        quotes = {}
+        try:
+            quotes = prices.quote_candles(kite, allsyms)
+        except Exception as exc:  # noqa: BLE001
+            gaps["prices:quotes"] = f"failed: {exc}"
+        budget = int(cfg.get("prices.broad_daily_requests", 900)) if broad_budget == -1 else broad_budget
+        sb = prices.sync_prices(conn, cfg, kite, allsyms, quotes=quotes, max_requests=budget, progress=progress)
+        msg = (f"whole market: {n} NSE equities; {sb['from_quotes']} updated from quotes, "
+               f"{sb['requests']} history requests")
+        if sb["deferred"]:
+            msg += f", {sb['deferred']} stocks still waiting for their history (continues next run, or run eqdesk backfill)"
+        print(msg)
+        gaps["prices:market"] = (f"{sb['deferred']} stocks not yet backfilled" if sb["deferred"] else "")
+        # failures across thousands of stocks: report the count, not each one
+        if sb["problems"]:
+            problems["(whole market)"] = f"{len(sb['problems'])} stocks failed, e.g. " + ", ".join(list(sb["problems"])[:5])
+        top = int(cfg.get("universe.liquid_top", 500))
+        chosen = universe.build_liquid_list(conn, top=top, list_name=f"liquid{top}")
+        if chosen:
+            print(f"liquid{top}: top {len(chosen)} stocks by median traded value, from Kite candles")
+    gaps["prices"] = _problems(problems)
 
 
 def step_actions(conn, cfg, bse, codes, gaps):
