@@ -4,13 +4,28 @@
 
 ```bash
 git clone https://github.com/<you>/eqdesk.git && cd eqdesk
-python3 -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e '.[llm,dev]'
 cp .env.example .env              # then fill in KITE_API_KEY and KITE_API_SECRET yourself
 eqdesk init                       # local config files + database
 eqdesk login                      # each morning; opens Kite in your browser
 eqdesk daily                      # writes reports/briefs/latest.md
 ```
+
+Then, any day:
+
+```bash
+cd ~/eqdesk && source .venv/bin/activate
+eqdesk serve                      # opens the desk in your browser at http://127.0.0.1:8765
+```
+
+The browser view has the brief, your portfolio, a page per stock (type a
+symbol in the box at the top right) and a Status page with **Log in to Kite**
+and **Sync everything** buttons, so after the first setup you don't need the
+other commands. It runs only on your Mac (127.0.0.1); stop it with Ctrl+C in
+Terminal. eqdesk needs Python 3.11 or newer: macOS's built-in `python3` is
+3.9, so install 3.12 (`brew install python@3.12` or python.org) and create
+the venv with `python3.12 -m venv .venv`.
 
 On your Kite Connect app, set the redirect URL to
 `http://127.0.0.1:5678/kite/callback` (the same value as `KITE_REDIRECT_URL`
@@ -94,7 +109,7 @@ branding, and no scraping of NSE's website.
 
 ```bash
 cd eqdesk
-python3 -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e '.[llm,dev]'      # drop "llm" if you won't use the LLM features
 eqdesk init                       # creates .env, config/watchlist.yaml, config/macro_events.yaml, the database
 ```
@@ -216,6 +231,7 @@ src/eqdesk/
   pages/                      stage 3 and 4: stock pages, the portfolio page, SVG charts
   portfolio/                  stage 4: snapshots, tradebook import, tax lots, performance, tax
   doctor.py                   live self-check of every source
+  web.py                      eqdesk serve: the local browser view
   llm.py                      structured Claude calls, usage logging
   cli.py                      eqdesk commands
 tests/                        offline tests with fake Kite and BSE clients

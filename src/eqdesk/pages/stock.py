@@ -261,6 +261,12 @@ def write(cfg: Config, symbol: str, md: str, svg: str) -> Path:
 def write_index(cfg: Config, conn: sqlite3.Connection, symbols: list[str]) -> Path:
     out = cfg.reports_dir / "stocks"
     out.mkdir(parents=True, exist_ok=True)
+    path = out / "README.md"
+    path.write_text(index_md(conn, symbols), encoding="utf-8")
+    return path
+
+
+def index_md(conn: sqlite3.Connection, symbols: list[str]) -> str:
     lines = ["# Stock pages", "", "| Stock | Lists | Last close | 1Y | P/E |", "|---|---|---|---|---|"]
     for s in symbols:
         full = metrics.adjusted(conn, s)
@@ -268,6 +274,4 @@ def write_index(cfg: Config, conn: sqlite3.Connection, symbols: list[str]) -> Pa
         pe = metrics.pe_now(conn, s)
         lines.append(f"| [{s}]({s}.md) | {', '.join(lists_for(conn, s))} | {_num(full[-1][1]) if full else 'n/a'} | "
                      f"{_pct(r['1Y'])} | {_num(pe['pe'], 1) if pe and pe.get('pe') else 'n/a'} |")
-    path = out / "README.md"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
+    return "\n".join(lines) + "\n"

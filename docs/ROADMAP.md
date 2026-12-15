@@ -139,4 +139,6 @@ net XIRR, and the dividend payment date rather than the ex-date.
 ## Open decisions (from the plan)
 
 - Analyst estimates: pay for a source, or run four factors only.
-- Interface: markdown pages (current) or a small local web dashboard.
+- Interface: decided Dec 2026, both. Pages are written as markdown and served
+  by `eqdesk serve`, a local web view (`web.py`) that builds them live from
+  the store and runs login and sync from buttons.

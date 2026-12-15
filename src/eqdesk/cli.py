@@ -473,6 +473,13 @@ def cmd_import_tradebook(cfg: Config, args) -> int:
     return rc
 
 
+def cmd_serve(cfg: Config, args) -> int:
+    from . import web
+
+    web.serve(cfg, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def cmd_doctor(cfg: Config, args) -> int:
     from . import doctor
 
@@ -534,6 +541,9 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("pages", help="write stock pages (default: watchlist and holdings)")
     pp.add_argument("symbols", nargs="*")
     sub.add_parser("doctor", help="check live data sources and write reports/doctor.md")
+    sv = sub.add_parser("serve", help="open the desk in your browser (local only)")
+    sv.add_argument("--port", type=int, default=8765)
+    sv.add_argument("--no-browser", action="store_true")
     pf = sub.add_parser("portfolio", help="snapshot Kite holdings and write reports/portfolio/README.md")
     pf.add_argument("--no-sync", action="store_true", help="build from stored snapshots only")
     tb = sub.add_parser("import-tradebook", help="load Console tradebook CSVs (Reports > Tradebook)")
@@ -550,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
         "implied-move": cmd_implied, "calendar": cmd_calendar, "brief": cmd_brief, "daily": cmd_daily,
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
-        "portfolio": cmd_portfolio, "import-tradebook": cmd_import_tradebook,
+        "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")
