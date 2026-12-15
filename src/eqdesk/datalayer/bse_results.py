@@ -336,7 +336,10 @@ def sync_history(conn: sqlite3.Connection, api, symbol: str, code: str, name: st
             stats["rows"] += store_period(conn, symbol, basis, p, ptype, UNIT_FACTORS[unit], known_iso)
             stats["periods"] += 1
         conn.commit()
-    mark_fetched(conn, SOURCE, symbol, note=f"{stats['periods']} periods, unit {stats['unit']}")
+    # a stock with failed requests (network, timeouts) is not marked done, so the next run retries it
+    mark_fetched(conn, SOURCE, symbol, ok=not stats["problems"],
+                 note=f"{stats['periods']} periods, unit {stats['unit']}"
+                      + (f"; {len(stats['problems'])} failed requests" if stats["problems"] else ""))
     conn.commit()
     return stats
 

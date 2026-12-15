@@ -296,3 +296,19 @@ def test_balance_sheet_measures(conn, synth_panel):
     assert inputs.measures(p, "RICHMARG", early).get("roce") is None
     res = grades.compute(p, early, live=False, min_peers=8)
     assert res["RICHMARG"]["profitability"]["score"] is not None
+
+
+def test_failed_requests_leave_the_stock_for_a_retry(conn):
+    from eqdesk import db
+
+    class Flaky(FakeBseApi):
+        def get(self, name, **p):
+            if name == "Corp_detailedResult_Transpose_ng" and p.get("Qtr") == "131":
+                raise ConnectionError("network down")
+            return super().get(name, **p)
+
+    st = br.sync_history(conn, Flaky(), "INFY", "500209", "Infosys Ltd", years=1, today=date(2026, 12, 15))
+    assert st["problems"]
+    assert not db.fetched_since(conn, br.SOURCE, "INFY", "0")          # retried on the next run
+    br.sync_history(conn, FakeBseApi(), "INFY", "500209", "Infosys Ltd", years=1, today=date(2026, 12, 15))
+    assert db.fetched_since(conn, br.SOURCE, "INFY", "0")
