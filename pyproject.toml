@@ -28,7 +28,7 @@ eqdesk = "eqdesk.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-eqdesk = ["migrations/*.sql"]
+eqdesk = ["migrations/*.sql", "web/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import timedelta
+from datetime import date, timedelta
 from http.server import ThreadingHTTPServer
 
 import pytest
 
 from eqdesk import web
 from eqdesk.portfolio import snapshot, trades
+from eqdesk.quant import grades
+from eqdesk.web import views
 
+import synth
 from conftest import FakeKite
+
+SYNTH_TODAY = date(2026, 12, 15)
 
 
 def test_render_md_neutralises_outside_text():
@@ -74,20 +80,73 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def test_pages_render(server):
     base, _ = server
     code, body = _get(base + "/")
+    assert code == 200 and "<h1>Dashboard</h1>" in body and "ICICIBANK" in body
+    code, body = _get(base + "/brief")
     assert code == 200 and "No brief yet" in body and 'name="token" value="TOKEN123"' in body
     code, body = _get(base + "/portfolio")
-    assert code == 200 and "<h1>Portfolio</h1>" in body and "ICICIBANK" in body and "<table>" in body
+    assert code == 200 and "<h1>Portfolio</h1>" in body and "ICICIBANK" in body and "<table" in body
     code, body = _get(base + "/stocks")
-    assert code == 200 and "Stock pages" in body
+    assert code == 200 and "<h1>Stocks</h1>" in body
     code, body = _get(base + "/stocks/icicibank")
     assert code == 200 and "Your position" in body
-    code, body = _get(base + "/stocks/NOPE")
-    assert "Nothing stored" in body
+    for page in ("/screener", "/grades", "/events"):
+        code, body = _get(base + page)
+        assert code == 200, page
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _get(base + "/stocks/NOPE")
+    assert e.value.code == 404 and "Nothing stored" in e.value.read().decode()
     code, body = _get(base + "/status")
     assert code == 200 and "Not logged in to Kite today" in body
     with pytest.raises(urllib.error.HTTPError) as e:
         _get(base + "/stocks/%3Cx%3E")
     assert e.value.code == 404
+
+
+def test_static_files_and_headers(server):
+    base, _ = server
+    with urllib.request.urlopen(base + "/static/app.js", timeout=10) as r:
+        assert r.status == 200 and r.headers["Content-Type"].startswith("text/javascript")
+        assert "script-src 'self'" in r.headers["Content-Security-Policy"]
+    for bad in ("/static/../server.py", "/static/%2e%2e/server.py", "/static/nope.css", "/static/__init__.py"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            _get(base + bad)
+        assert e.value.code == 404, bad
+
+
+def test_api_search(server):
+    base, _ = server
+    code, body = _get(base + "/api/search?q=icic")
+    assert code == 200 and json.loads(body)[0]["symbol"] == "ICICIBANK"
+    assert json.loads(_get(base + "/api/search?q=")[1]) == []
+
+
+def test_every_page_on_a_graded_market(cfg, conn):
+    """The synthetic market (prices, results, grades, banks): every page and stock tab renders, scripts stay out."""
+    synth.build(conn, SYNTH_TODAY)
+    grades.run(conn, cfg, SYNTH_TODAY)
+    conn.execute("UPDATE securities SET name='<script>alert(1)</script> Ltd' WHERE symbol='ROCKET'")
+    conn.commit()
+    site = web.Site(cfg, token="T")
+    for path in ("/", "/screener", "/grades", "/events", "/stocks", "/portfolio", "/brief", "/status"):
+        code, html = site.page(path, {})
+        assert code == 200, path
+        assert "<script>alert" not in html, path
+    for sym in ("ROCKET", "GOODBANK", "CHEAPCO"):
+        for tab, _ in views.TABS:
+            code, html = site.page(f"/stocks/{sym}", {"tab": tab})
+            assert code == 200 and "<script>alert" not in html, (sym, tab)
+            assert 'class="gcard' in html
+        code, html = site.page(f"/stocks/{sym}", {"tab": "financials", "period": "FY"})
+        assert code == 200
+    code, html = site.page("/stocks/ROCKET", {"tab": "momentum"})
+    assert 'type="application/json"' in html and "Nifty 50" in html
+    code, html = site.page("/screener", {})
+    assert html.count('data-g-composite="') >= 15 and "data-n-pe=" in html
+    ctype, csv_text = site.api("/screener.csv", {})
+    assert ctype.startswith("text/csv") and csv_text.splitlines()[0].startswith("symbol,name,sector")
+    assert len(csv_text.splitlines()) >= 16
+    ctype, body = site.api("/api/search", {"q": "rock"})
+    assert json.loads(body)[0]["symbol"] == "ROCKET"
 
 
 def test_search_redirects(server):

@@ -54,7 +54,7 @@ h3 { font-size:14px; margin:16px 0 8px; color:var(--text2); text-transform:upper
 @media (max-width: 1100px) { .g4 { grid-template-columns:repeat(2, minmax(0,1fr)); } .g3, .g32 { grid-template-columns:1fr; } }
 @media (max-width: 800px) { .app { grid-template-columns:1fr; } .side { display:none; } .g2 { grid-template-columns:1fr; } .search { flex:1; } .ticker { display:none; } }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 18px; min-width:0; }
-.card.flush { padding:0; overflow:hidden; } .card.flush > h2 { padding:14px 18px 0; }
+.card.flush { padding:0; overflow:hidden; } .card.flush > h2, .card.flush > .head { padding:16px 18px 0; }
 .card .head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:10px; }
 .card .head h2 { margin:0; }
 .mt { margin-top:16px; } .mb { margin-bottom:16px; }
@@ -71,8 +71,10 @@ h3 { font-size:14px; margin:16px 0 8px; color:var(--text2); text-transform:upper
 .qhead .px { font-size:32px; font-weight:700; letter-spacing:-.5px; line-height:1.1; }
 .qhead .chg { font-size:15px; font-weight:600; margin-left:8px; }
 .qhead .meta { color:var(--text2); font-size:13px; margin-top:4px; }
-.stats { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:0; margin-top:16px; border-top:1px solid var(--line); }
-.stats div { padding:10px 12px 10px 0; border-bottom:1px solid var(--line); }
+.stats { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:0; margin-top:16px; border-top:1px solid var(--line); }
+.stats > div { padding:10px 14px 10px 0; border-bottom:1px solid var(--line); }
+.stats .tiny { margin-top:1px; }
+@media (max-width: 1100px) { .stats { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 .stats dt { font-size:12px; color:var(--text2); } .stats dd { margin:1px 0 0; font-weight:600; font-size:15px; }
 .range { position:relative; height:6px; background:#e9ecef; border-radius:3px; margin:8px 0 3px; }
 .range i { position:absolute; top:-4px; width:3px; height:14px; background:var(--text); border-radius:2px; }
@@ -161,3 +163,6 @@ pre { background:#f3f4f6; padding:12px; border-radius:8px; overflow:auto; font-s
 .md blockquote { margin:10px 0; padding:8px 14px; background:#fff8e6; border-left:3px solid #f0b400; }
 .md .chart svg { max-width:100%; height:auto; }
 .md em { color:var(--text2); }
+
+#scr th, #scr td { padding-left:7px; padding-right:7px; }
+#scr td.sym small { max-width:230px; overflow:hidden; text-overflow:ellipsis; }

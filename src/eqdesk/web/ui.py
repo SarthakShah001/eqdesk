@@ -58,16 +58,17 @@ def inr(v, dp: int | None = None) -> str:
         return "n/a"
     if dp is None:
         dp = 0 if abs(v) >= 1000 else 2
-    return "₹" + group_in(v, dp)
+    return ("-" if v < 0 else "") + "₹" + group_in(abs(v), dp)
 
 
 def cr(v) -> str:
     """Rupees crore, e.g. ₹4,75,056 cr; lakh crore above 1 lakh crore."""
     if v is None:
         return "n/a"
+    sign = "-" if v < 0 else ""
     if abs(v) >= 100000:
-        return f"₹{v / 100000:.2f} L cr"
-    return "₹" + group_in(v, 0 if abs(v) >= 100 else 1) + " cr"
+        return f"{sign}₹{abs(v) / 100000:.2f} L cr"
+    return sign + "₹" + group_in(abs(v), 0 if abs(v) >= 100 else 1) + " cr"
 
 
 def num(v, dp: int = 1) -> str:
@@ -124,7 +125,6 @@ class Charts:
         if ranges:
             ctl += '<div class="seg ctl-ranges">' + "".join(
                 f'<button type="button" data-r="{r}" class="{"on" if r == default else ""}">{r}</button>' for r in ranges) + "</div>"
-        shown = [s for s in series if not s.get("compare")]
         lg = ""
         if legend or (legend is None and len(series) > 1):
             lg = '<div class="legend">' + "".join(
@@ -132,7 +132,6 @@ class Charts:
         if compare_label:
             lg = (f'<label class="small muted"><input type="checkbox" class="ctl-compare"> {esc(compare_label)}</label>' + lg)
         head = f'<div class="ctl">{ctl}{lg}</div>' if (ctl or lg) else ""
-        del shown
         return f'<div data-chart="{cid}">{head}<div class="chart"></div></div>'
 
     def bars(self, labels: list[str], values: list[float | None], name: str, fmt: str = "cr", signed: bool = False,
