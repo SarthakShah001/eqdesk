@@ -6,13 +6,13 @@ each stage plugs in, so the structure set up now doesn't need rework.
 | Stage | Status |
 |---|---|
 | 1. Event desk | Done; not yet run against live data |
-| 2. Data layer | Done: daily history for every NSE equity and 26 indices (Kite), top-500 liquidity list, corporate actions, P&L history from BSE's results API (about 2011 on), event outcomes. Next: balance sheet and cash flow from BSE's integrated XBRL filings (proven free, Mar 2025 on) |
+| 2. Data layer | Done: daily history for every NSE equity and 26 indices (Kite), top-500 liquidity list, corporate actions, P&L history from BSE's results API (about 2011 on), event outcomes, balance sheet and cash flow from BSE's integrated XBRL filings (Mar 2024 on, via comparatives; built and tested offline, first live run pending). Next: NBFC balance-sheet tags; older history |
 | 3. Stock pages | Done: pages, price adjustment for splits and bonuses, `eqdesk doctor` |
 | 4. Portfolio | Done: snapshots, tradebook import, tax lots, XIRR vs Nifty, exposure, risk, page |
 | 5. Transcripts and notes | Not started (summaries need a paid LLM: ask first) |
 | 6. Quant and factor grades | Done: five sector-relative grades plus overall, banks separate, point-in-time backtest |
 | 7. Screener and alerts | Screener done in the web app; alerts not started |
-| 8. Dividend grades | Not started (needs cash flow from XBRL) |
+| 8. Dividend grades | Not started (its cash-flow input now exists) |
 
 The full feature list, with sources and status: `docs/FEATURES.md`.
 
@@ -81,7 +81,7 @@ Done (`src/eqdesk/pages/`, `metrics.py`, `doctor.py`, migration 0003):
 - `doctor.py`: `eqdesk doctor` runs every live call and writes a shareable
   report, since none of the live paths can be exercised from the sandbox.
 
-Next: P/B and EV/EBITDA once a balance-sheet source exists (XBRL).
+Next: EV/EBITDA and historical P/B, now that the XBRL balance sheet exists.
 
 ## Stage 4: portfolio
 

@@ -5,7 +5,6 @@ from datetime import date, timedelta
 import pytest
 
 from eqdesk import cli, db, universe
-from eqdesk.config import now_ist
 from eqdesk.datalayer import actions, fundamentals as fund, outcomes, prices, universe_import
 from eqdesk.desk import calendar as cal
 from eqdesk.desk import filings as fil

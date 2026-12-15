@@ -38,7 +38,25 @@ BANK_ROWS = [("interest_earned", "Interest earned", "cr"), ("interest_expended",
              ("pbt", "Profit before tax", "cr"), ("tax", "Tax", "cr"), ("net_profit", "Net profit", "cr"),
              ("eps", "EPS (₹)", "inr"), ("gnpa_pct", "Gross NPA %", "pct"), ("nnpa_pct", "Net NPA %", "pct"),
              ("roa_pct", "ROA % (quarter)", "pct"), ("cet1_pct", "CET1 %", "pct")]
-STRONG = {"revenue", "ebitda", "net_profit", "nii", "operating_profit", "interest_earned"}
+BS_ROWS = [("total_assets", "Total assets", "cr"), ("current_assets", "Current assets", "cr"),
+           ("cash", "Cash and equivalents", "cr"), ("bank_balances", "Other bank balances", "cr"),
+           ("current_investments", "Current investments", "cr"), ("receivables", "Trade receivables", "cr"),
+           ("inventories", "Inventories", "cr"), ("ppe", "Property, plant and equipment", "cr"),
+           ("cwip", "Capital work in progress", "cr"), ("goodwill", "Goodwill", "cr"),
+           ("noncurrent_investments", "Non-current investments", "cr"),
+           ("total_liabilities", "Total liabilities", "cr"), ("current_liabilities", "Current liabilities", "cr"),
+           ("payables", "Trade payables", "cr"), ("borrowings_lt", "Long-term borrowings", "cr"),
+           ("borrowings_st", "Short-term borrowings", "cr"), ("total_debt", "Total debt", "cr"),
+           ("total_equity", "Total equity", "cr"), ("equity_parent", "Equity, owners of the company", "cr")]
+BS_BANK_ROWS = [("total_assets", "Total assets", "cr"), ("advances", "Advances", "cr"), ("investments", "Investments", "cr"),
+                ("cash_rbi", "Cash and balances with RBI", "cr"), ("bank_balances", "Balances with banks, call money", "cr"),
+                ("deposits", "Deposits", "cr"), ("borrowings", "Borrowings", "cr"), ("bank_capital", "Capital", "cr"),
+                ("bank_reserves", "Reserves and surplus", "cr"), ("total_equity", "Total equity", "cr")]
+CF_ROWS = [("cfo", "Cash from operations", "cr"), ("capex", "Capital expenditure", "cr"),
+           ("cfi", "Cash from investing", "cr"), ("cff", "Cash from financing", "cr"),
+           ("dividends_paid", "Dividends paid", "cr")]
+STRONG = {"total_assets", "total_equity", "total_debt", "cfo", "advances", "deposits", "fcf",
+          "revenue", "ebitda", "net_profit", "nii", "operating_profit", "interest_earned"}
 
 
 def _val(v, kind: str) -> str:
@@ -326,11 +344,17 @@ def stock(conn: sqlite3.Connection, cfg: Config, sym: str, tab: str = "summary",
         stat("Market cap", cr(mcap)),
         stat("P/E (TTM)", num(pe, 1) if pe else "n/a"),
         stat("P/B", num(prof["pb"], 2) if prof and prof["pb"] else "n/a", "BSE"),
-        stat("ROE", pct(prof["roe_pct"], 1, False) if prof and prof["roe_pct"] else "n/a", "BSE"),
+        stat("ROE", pct(prof["roe_pct"], 1, False) if prof and prof["roe_pct"] else
+             pct(meas["roe"], 1, False) if meas.get("roe") is not None else "n/a", "BSE" if prof and prof["roe_pct"] else "TTM"),
         stat("Dividend yield", pct(dy["yield_pct"], 2, False) if dy and dy["yield_pct"] else "none"),
         stat("Revenue (TTM)", cr(rev_ttm)),
         stat("Net profit (TTM)", cr(np_ttm)),
         stat("Promoters", pct(prom[0][1], 1, False) if prom else "n/a"),
+        stat("ROCE", pct(meas.get("roce"), 1, False) if meas.get("roce") is not None else "n/a", "TTM"),
+        stat("Debt / equity", num(meas.get("debt_equity"), 2) if meas.get("debt_equity") is not None else "n/a"),
+        stat("FCF yield", pct(meas.get("fcf_yield"), 1, False) if meas.get("fcf_yield") is not None else "n/a", "TTM"),
+        stat("Cash conversion", pct(meas.get("cash_conversion"), 0, False) if meas.get("cash_conversion") is not None
+             else "n/a", "CFO / profit"),
         f'<div style="grid-column:span 2"><dt>52-week range</dt><dd>{rng_html or "n/a"}</dd></div>',
     ])
     # grades strip
@@ -461,12 +485,92 @@ def _position_html(conn, cfg, sym, today) -> str:
     return body + f'<div class="tiny">From the Kite snapshot of {esc(d)}.</div>'
 
 
+def _hlabel(pe: str, ptype: str) -> str:
+    """Indian financial years end in March: Sep 2026 is H1 FY27, Mar 2026 is FY26."""
+    d = date.fromisoformat(pe)
+    fy = d.year + (1 if d.month > 3 else 0)
+    if ptype == "FY":
+        return f"FY{str(fy)[2:]}"
+    if ptype == "H":
+        return f"H1 FY{str(fy)[2:]}" if d.month == 9 else d.strftime("6m to %b %Y")
+    return d.strftime("%b %Y")
+
+
+def _tab_statements(conn, sym, basis, ptype, ctl, is_bank) -> str:
+    """Balance sheet (period type BS) or cash flow (H and FY) from the XBRL filings."""
+    have = [r[0] for r in conn.execute("SELECT DISTINCT basis FROM fundamentals WHERE symbol=? AND period_type=? "
+                                       "AND source='bse_xbrl'", (sym, "BS" if ptype == "BS" else "FY"))]
+    if basis not in have and have:
+        basis = "consolidated" if "consolidated" in have else have[0]
+    title = "Balance sheet" if ptype == "BS" else "Cash flow"
+    src = ('<span class="tiny">BSE XBRL filings (from March 2025; earlier years are not filed in this form) '
+           '· ₹ crore</span>')
+    if ptype == "BS":
+        spec = BS_BANK_ROWS if is_bank else BS_ROWS
+        periods, d = data.fund_table(conn, sym, "BS", basis, [m for m, _, _ in spec], 6)
+        cols = [(p, "BS") for p in periods]
+    else:
+        spec = CF_ROWS
+        pf, df = data.fund_table(conn, sym, "FY", basis, [m for m, _, _ in spec], 4)
+        ph, dh = data.fund_table(conn, sym, "H", basis, [m for m, _, _ in spec], 4)
+        cols = sorted([(p, "FY") for p in pf] + [(p, "H") for p in ph], key=lambda c: (c[0], c[1] == "FY"),
+                      reverse=True)[:6]
+        d = {m: {(p, "FY"): v for p, v in df.get(m, {}).items()} | {(p, "H"): v for p, v in dh.get(m, {}).items()}
+             for m, _, _ in spec}
+    if not cols:
+        return card(ctl + note("No balance sheet or cash flow stored yet. They come from the company's XBRL filings "
+                               "on BSE in the results sync (<code>eqdesk sync results</code>).", info=True), title)
+
+    def get(m, c):
+        return d.get(m, {}).get(c[0] if ptype == "BS" else c)
+
+    heads = [("₹ crore", "")] + [(_hlabel(p, t), "r") for p, t in cols]
+    rows = []
+    for m, lab, kind in spec:
+        if not any(get(m, c) is not None for c in cols):
+            continue
+        rows.append(f'<tr class="{"strong" if m in STRONG else ""}"><td class="lbl">{lab}</td>' +
+                    "".join(f'<td class="r">{_val(get(m, c), kind)}</td>' for c in cols) + "</tr>")
+    derived = []
+    if ptype == "BS" and not is_bank:
+        def ratio(c, f):
+            try:
+                return f(c)
+            except (TypeError, ZeroDivisionError):
+                return None
+        derived = [
+            ("Net debt (debt − cash, bank balances, current investments)", "cr",
+             lambda c: get("total_debt", c) - (get("cash", c) or 0) - (get("bank_balances", c) or 0)
+             - (get("current_investments", c) or 0)),
+            ("Debt / equity", "x", lambda c: get("total_debt", c) / get("total_equity", c)),
+            ("Current ratio", "x", lambda c: get("current_assets", c) / get("current_liabilities", c)),
+        ]
+        derived = [(lab, kind, [ratio(c, f) for c in cols]) for lab, kind, f in derived]
+    elif ptype == "BS":
+        def ad(c):
+            a, dp = get("advances", c), get("deposits", c)
+            return a / dp * 100 if a is not None and dp else None
+        derived = [("Advances / deposits", "pct", [ad(c) for c in cols])]
+    else:
+        derived = [("Free cash flow (operations − capex)", "cr",
+                    [get("cfo", c) - get("capex", c) if get("cfo", c) is not None and get("capex", c) is not None
+                     else None for c in cols])]
+    for lab, kind, vals in derived:
+        if any(v is not None for v in vals):
+            cells = "".join(f'<td class="r">{num(v, 2) + "x" if kind == "x" and v is not None else _val(v, kind) if kind != "x" else "–"}</td>'
+                            for v in vals)
+            rows.append(f'<tr class="strong"><td class="lbl">{lab}</td>{cells}</tr>')
+    foot = ('<p class="tiny">Cash flow is filed for the half year (April–September) and the full year. '
+            'Capital expenditure is purchases of fixed and intangible assets.</p>' if ptype != "BS" else "")
+    return card(ctl + table(heads, rows) + foot, f"{title} · {basis}", src, cls_="")
+
+
 def _tab_financials(conn, cfg, sym, ch, *, params, **_):
     bases = data.bases(conn, sym)
     if not bases:
         return card(note("No results stored yet. The next sync pulls them from BSE (<code>eqdesk sync results</code>)."))
     basis = params.get("basis") if params.get("basis") in bases else bases[0]
-    ptype = "FY" if params.get("period") == "FY" else "Q"
+    ptype = params.get("period") if params.get("period") in ("FY", "BS", "CF") else "Q"
     is_bank = conn.execute("SELECT 1 FROM fundamentals WHERE symbol=? AND metric='interest_earned' LIMIT 1", (sym,)).fetchone()
     spec = BANK_ROWS if is_bank else GENERAL_ROWS
     n = 12 if ptype == "Q" else 8
@@ -475,8 +579,10 @@ def _tab_financials(conn, cfg, sym, ch, *, params, **_):
     seg_b = "".join(f'<a href="?tab=financials&basis={b}&period={ptype}" class="{"on" if b == basis else ""}">{b.title()}</a>'
                     for b in bases)
     seg_p = "".join(f'<a href="?tab=financials&basis={basis}&period={p}" class="{"on" if p == ptype else ""}">{lab}</a>'
-                    for p, lab in (("Q", "Quarterly"), ("FY", "Annual")))
+                    for p, lab in (("Q", "Quarterly"), ("FY", "Annual"), ("BS", "Balance sheet"), ("CF", "Cash flow")))
     ctl = f'<div class="ctl"><div class="seg">{seg_p}</div><div class="seg">{seg_b}</div></div>'
+    if ptype in ("BS", "CF"):
+        return _tab_statements(conn, sym, basis, ptype, ctl, bool(is_bank))
     if not periods_cols:
         return card(ctl + '<p class="empty">No periods of this kind stored.</p>', "Results")
     heads = [("₹ crore", "")] + [(_plabel(p, ptype), "r") for p in periods_cols]

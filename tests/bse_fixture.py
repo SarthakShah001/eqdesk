@@ -108,6 +108,8 @@ class FakeBseApi:
     def get(self, name, **p):
         self.calls.append((name, p))
         code = p.get("scripcode") or p.get("Scrip_cd") or p.get("strscripcd")
+        if name == "Integratedfinancedata":
+            return {"Table": INTEGRATED.get(code, [])}
         if name == "Corp_detailedResult_Transpose_ng":
             return infy_detailed(p["Qtr"]) if code == "500209" else hdfc_detailed(p["Qtr"])
         if name == "Corp_BSEDnBResults_SEBI_Consolidated_Res_ng":
@@ -118,3 +120,90 @@ class FakeBseApi:
             return {} if name != "TabResults_SHP" else []
         return {"TabResults_PAR": INFY_SUMMARY, "ComHeadernew": INFY_HEADER, "StockTrading": INFY_TRADING,
                 "TabResults_SHP": INFY_SHP, "EQPeerGp": INFY_PEERS}.get(name)
+
+    def get_file(self, path):
+        self.calls.append(("file", {"path": path}))
+        return XBRL_FILES.get(path)
+
+
+# ------------------------------------------------------------------ integrated XBRL filings
+# Trimmed in the shape of the real files: single-quoted attributes, SEBI's in-capmkt names,
+# Indian number format, values in rupees with scale 7 (= crore). OneI/OneD = own period,
+# PY_I/PY_D = prior-year comparatives; the dimension context must be ignored.
+
+def _ctx(cid, start=None, end=None, instant=None, dim=False):
+    period = (f"<xbrli:instant>{instant}</xbrli:instant>" if instant else
+              f"<xbrli:startDate>{start}</xbrli:startDate><xbrli:endDate>{end}</xbrli:endDate>")
+    scen = ("<xbrli:scenario><xbrldi:explicitMember dimension='in-capmkt:SegmentsAxis'>"
+            "in-capmkt:X</xbrldi:explicitMember></xbrli:scenario>") if dim else ""
+    return (f"<xbrli:context id='{cid}'><xbrli:entity><xbrli:identifier scheme='http://www.bseindia.com'>"
+            f"500209</xbrli:identifier></xbrli:entity>{scen}<xbrli:period>{period}</xbrli:period></xbrli:context>")
+
+
+def _fact(name, ctx, value, sign=False):
+    s = " sign='-'" if sign else ""
+    return (f"<td><ix:nonFraction name='in-capmkt:{name}' contextRef='{ctx}' unitRef='INR' scale='7' "
+            f"decimals='-7' format='ixt3:numdotdecimalin'{s}>{value}</ix:nonFraction></td>")
+
+
+def ixbrl(contexts, facts):
+    return ("<html xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'><body><ix:header><ix:resources>"
+            + "".join(contexts) + "</ix:resources></ix:header><table><tr>"
+            + "".join(_fact(*f) for f in facts) + "</tr></table></body></html>")
+
+
+INFY_XBRL_FY26 = ixbrl(
+    [_ctx("OneI", instant="2026-03-31"), _ctx("PY_I", instant="2025-03-31"),
+     _ctx("FourD", "2025-04-01", "2026-03-31"), _ctx("PY_D", "2024-04-01", "2025-03-31"),
+     _ctx("OneD", "2026-01-01", "2026-03-31"), _ctx("Seg1", "2025-04-01", "2026-03-31", dim=True)],
+    [("Assets", "OneI", "1,58,200"), ("Assets", "PY_I", "1,48,000"),
+     ("Equity", "OneI", "96,100"), ("Equity", "PY_I", "88,000"),
+     ("EquityAttributableToOwnersOfParent", "OneI", "95,700"),
+     ("BorrowingsNoncurrent", "OneI", "0"), ("BorrowingsCurrent", "OneI", "-"),
+     ("CashAndCashEquivalents", "OneI", "24,450"), ("CurrentAssets", "OneI", "1,02,000"),
+     ("CurrentLiabilities", "OneI", "40,500"), ("TradeReceivablesCurrent", "OneI", "33,100"),
+     ("CashFlowsFromUsedInOperatingActivities", "FourD", "35,700"),
+     ("CashFlowsFromUsedInOperatingActivities", "PY_D", "35,690"),
+     ("CashFlowsFromUsedInInvestingActivities", "FourD", "(5,240)"),
+     ("CashFlowsFromUsedInFinancingActivities", "FourD", "27,000", True),
+     ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "FourD", "1,930", True),
+     ("PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities", "FourD", "270", True),
+     ("DividendsPaidClassifiedAsFinancingActivities", "FourD", "17,800", True),
+     ("Assets", "Seg1", "99,999")])
+
+# the half-year file restates the March balance sheet: the restated figure must not replace the original
+INFY_XBRL_H27 = ixbrl(
+    [_ctx("OneI", instant="2026-09-30"), _ctx("PY_I", instant="2026-03-31"),
+     _ctx("FourD", "2026-04-01", "2026-09-30"), _ctx("PY_D", "2025-04-01", "2025-09-30")],
+    [("Assets", "OneI", "1,63,480"), ("Assets", "PY_I", "1,58,900"),
+     ("Equity", "OneI", "99,543"), ("BorrowingsNoncurrent", "OneI", "0"), ("BorrowingsCurrent", "OneI", "0"),
+     ("CashFlowsFromUsedInOperatingActivities", "FourD", "17,900"),
+     ("CashFlowsFromUsedInOperatingActivities", "PY_D", "16,800"),
+     ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "FourD", "1,050", True)])
+
+HDFC_XBRL_FY26 = ixbrl(
+    [_ctx("OneI", instant="2026-03-31")],
+    [("Capital", "OneI", "765"), ("ReservesAndSurplus", "OneI", "5,03,200"), ("Deposits", "OneI", "27,14,000"),
+     ("Advances", "OneI", "27,30,500"), ("Borrowings", "OneI", "5,45,000"), ("Investments", "OneI", "11,86,000"),
+     ("Assets", "OneI", "44,10,000")])
+
+XBRL_FILES = {"/XBRLFILES/a/INFY_FY26.html": INFY_XBRL_FY26, "/XBRLFILES/a/INFY_H27.html": INFY_XBRL_H27,
+              "/XBRLFILES/a/HDFC_FY26.html": HDFC_XBRL_FY26}
+
+
+def _filing(qn, filed, url, revised=None):
+    return {"Yr": qn[-4:], "Qtrid": "", "Quarter_Name": qn, "status": "Filed", "filing_date_time": filed,
+            "revised_date_time": revised, "XbrlFile": url.rsplit("/", 1)[-1], "xbrlurl": url, "seourl": "",
+            "navigateurl": ""}
+
+
+INTEGRATED = {
+    "500209": [
+        _filing("Consolidated-Sep-Hly-2027", "2026-10-16T17:02:00", "/XBRLFILES/a/INFY_H27.html"),
+        _filing("Consolidated-Sep-Qtr-2027", "2026-10-16T17:02:00", "/XBRLFILES/a/INFY_Q.html"),
+        _filing("Standalone-Sep-Hly-2027", "2026-10-16T17:00:00", "/XBRLFILES/a/INFY_SA.html"),
+        _filing("Consolidated-Mar-Yearly-2026", "2026-04-17T16:30:00", "/XBRLFILES/a/INFY_FY26.html"),
+    ],
+    "500180": [_filing("Standalone-Mar-Yearly-2026", "2026-04-19T15:10:00", "/XBRLFILES/a/HDFC_FY26.html",
+                       revised="2026-04-21T10:00:00")],
+}

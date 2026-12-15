@@ -7,7 +7,7 @@ from datetime import date
 
 from ..config import Config, now_ist
 from .. import universe
-from . import actions, adjust, bse_results, fundamentals, outcomes, prices
+from . import actions, adjust, bse_results, bse_xbrl, fundamentals, outcomes, prices
 
 
 def data_symbols(conn: sqlite3.Connection, cfg: Config) -> list[str]:
@@ -119,6 +119,12 @@ def step_results(conn, cfg, bse, codes, gaps, progress=print):
                                  stale_days=float(cfg.get("fundamentals.results_refresh_days", 1)), progress=progress)
     print(f"results history: {stats['periods']} periods for {stats['symbols']} stocks ({stats['skipped']} fresh)")
     gaps["results_history"] = _problems(stats["problems"])
+    # balance sheet and cash flow (integrated XBRL filings, Mar 2025 on)
+    xs = bse_xbrl.sync_all(conn, api, codes, stale_days=float(cfg.get("fundamentals.xbrl_refresh_days", 7)),
+                           progress=progress)
+    print(f"balance sheets and cash flow: {xs['files']} new filings for {xs['stocks']} stocks")
+    gaps["balance_sheets"] = (f"{len(xs['failed'])} stocks failed, e.g. {xs['failed'][0][0]}: {xs['failed'][0][1]}"
+                              if xs["failed"] else "")
     fundamentals.tighten_known_at(conn)
 
 

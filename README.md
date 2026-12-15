@@ -147,7 +147,9 @@ Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
 `eqdesk sync calendar|filings|news|instruments|prices|actions|fundamentals`,
 `eqdesk tag [--llm]`, `eqdesk implied-move`, `eqdesk brief [--no-llm]`,
 `eqdesk usage`, `eqdesk universe show [list]`, `eqdesk fundamentals SYMBOL`,
-`eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`, `eqdesk portfolio [--no-sync]`.
+`eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`, `eqdesk portfolio [--no-sync]`,
+`eqdesk backfill` (whole-market price history, then results), `eqdesk grades
+[--backtest]`, `eqdesk serve` (the browser app at http://127.0.0.1:8765).
 
 ### Portfolio history from Console
 
@@ -202,7 +204,9 @@ logged in that morning), add to `crontab -e`:
 | Trades history | Console tradebook CSV you download | Imported, never fetched by the tool; equity segment only |
 | Daily candles | Kite historical API | Paid plan; 3 requests a second; current listings only (no delisted stocks) |
 | Index constituents | CSV you download from NSE Indices | Imported, never fetched by the tool |
-| Fundamentals | BSE results snapshot (free), more sources later | Shallow: 2 quarters + last FY per fetch; basis (standalone/consolidated) not stated |
+| Results history | BSE's JSON API (`api.bseindia.com`, the same calls its own pages make) | Every quarter and year, standalone and consolidated, back to about 2011; dated by the filing |
+| Balance sheet and cash flow | BSE's integrated XBRL filings (SEBI format) | Half-year and full-year files from Mar 2025, with comparatives back to Mar 2024; nothing earlier yet |
+| Analyst estimates | none | No free source; the only feature that would need a paid plan |
 
 NSE's website is not scraped. BSE scrip codes come from the Kite BSE
 instrument list (Kite's `exchange_token` for a BSE equity is its scrip code),
@@ -231,11 +235,14 @@ src/eqdesk/
   pages/                      stage 3 and 4: stock pages, the portfolio page, SVG charts
   portfolio/                  stage 4: snapshots, tradebook import, tax lots, performance, tax
   doctor.py                   live self-check of every source
-  web.py                      eqdesk serve: the local browser view
+  quant/                      stage 6: factor inputs (point in time), sector-relative grades, backtest
+  web/                        eqdesk serve: the browser app (server, views, charts, static css/js)
   llm.py                      structured Claude calls, usage logging
   cli.py                      eqdesk commands
 tests/                        offline tests with fake Kite and BSE clients
 docs/ROADMAP.md               how stages 2 to 8 plug in
+docs/FEATURES.md              every feature, its source and status
+docs/DESIGN_PRINCIPLES.md     standing rules for all stages
 ```
 
 Run the tests with `pytest`.

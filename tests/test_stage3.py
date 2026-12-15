@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from eqdesk import db, doctor
+from eqdesk import doctor
 from eqdesk.datalayer import actions, adjust, prices
 from eqdesk.sources import kite as kite_src
 

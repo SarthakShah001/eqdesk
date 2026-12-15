@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from ..config import Config, now_ist
 from ..sources import bse as bse_src

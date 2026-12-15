@@ -6,7 +6,8 @@ CLI `eqdesk`.
 
 ## Hard rules from the user
 - No Seeking Alpha content, ratings or branding: only the user's own build.
-- Never scrape NSE's website. Use Kite Connect, BSE (via the `bse` library),
+- Never scrape NSE's website (or Screener.in). Use Kite Connect, BSE (the
+  `bse` library and BSE's JSON API and XBRL filings through its session),
   official downloads the user fetches themselves, FRED.
 - Secrets live only in `.env` (git-ignored). Never ask for keys in chat, never
   write them anywhere else. `data/`, `reports/`, `config/watchlist.yaml`,
@@ -21,8 +22,11 @@ CLI `eqdesk`.
   has been merged to main (the user's DB has applied it).
 - Sources in `src/eqdesk/sources/`, features in a package per stage
   (`desk/` = stage 1, `datalayer/` = stage 2, `pages/` = stage 3,
-  `portfolio/` = stage 4). Clients are passed in so tests
-  use fakes (`tests/conftest.py`: FakeKite, FakeBSE).
+  `portfolio/` = stage 4, `quant/` = stage 6, `web/` = the browser app).
+  Standing design rules: docs/DESIGN_PRINCIPLES.md; feature status:
+  docs/FEATURES.md (update it when a feature lands). Clients are passed in so tests
+  use fakes (`tests/conftest.py`: FakeKite, FakeBSE; `tests/bse_fixture.py`:
+  FakeBseApi; `tests/synth.py`: a synthetic graded market).
 - Wrap source pulls in `db.sync_run` or record problems in `gaps`; the brief's
   "Data gaps" section must show what failed. Use `db.mark_fetched` /
   `fetched_since` for per-stock refresh intervals.

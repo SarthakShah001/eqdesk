@@ -107,7 +107,7 @@ def build(conn: sqlite3.Connection, cfg: Config, symbol: str, today: date | None
         heads = list(metrics.PERIODS)
         lines += ["| Return | " + " | ".join(heads) + " |", "|---" * (len(heads) + 1) + "|",
                   f"| {symbol} | " + " | ".join(_pct(r_stock[h]) for h in heads) + " |",
-                  f"| Nifty 50 | " + " | ".join(_pct(r_idx[h]) for h in heads) + " |",
+                  "| Nifty 50 | " + " | ".join(_pct(r_idx[h]) for h in heads) + " |",
                   "", "_Price returns, split- and bonus-adjusted; 3Y and 5Y annualised; dividends excluded._", ""]
         stale = (today - date.fromisoformat(last_d)).days
         if stale > 5:

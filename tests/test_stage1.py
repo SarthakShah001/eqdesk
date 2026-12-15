@@ -9,7 +9,7 @@ import yaml
 
 from eqdesk import cli, db, universe
 from eqdesk.config import load_config, now_ist
-from eqdesk.desk import brief, calendar as cal, filings as fil, implied_move as im
+from eqdesk.desk import calendar as cal, filings as fil, implied_move as im
 from eqdesk.sources import bse as bse_src, kite as kite_src, macro, rss
 
 from conftest import FakeBSE, FakeKite

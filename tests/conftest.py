@@ -129,6 +129,10 @@ class FakeSession:
         self.api = FakeBseApi()
 
     def get(self, url, params=None, timeout=None):
+        if "/XBRLFILES/" in url:
+            r = _FakeResponse(None)
+            r.text = self.api.get_file(url.split("bseindia.com", 1)[1]) or ""
+            return r
         name = url.rstrip("/").split("/")[-2]
         return _FakeResponse(self.api.get(name, **(params or {})))
 

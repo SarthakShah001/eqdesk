@@ -2,7 +2,9 @@
 
 For each measure, a stock's percentile among its peer group (same BSE sector;
 banks together on bank measures). A factor's score is the mean percentile of
-its measures, if at least half are available; the letter grade comes from the
+its measures, if the stock has at least half of the measures its peer group
+has at all (balance-sheet measures exist only from 2025, so a backtest month
+before then is graded on the rest); the letter grade comes from the
 score. The overall score is the mean of the factor scores, if at least three
 are available.
 
@@ -95,7 +97,7 @@ def compute(p: Panel, as_of: date, live: bool = False, min_peers: int = 8,
                     if pc is not None:
                         got.append(pc)
                 cov = len(got) / len(specs)
-                score = sum(got) / len(got) if got and cov >= 0.5 else None
+                score = sum(got) / len(got) if got and len(got) >= len(pct_by_measure) / 2 else None
                 result[s][factor] = {"score": score, "grade": letter(score), "peer_group": gname,
                                      "n_peers": len(syms), "coverage": cov, "detail": detail}
     for s in p.symbols:

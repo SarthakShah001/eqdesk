@@ -117,6 +117,34 @@ class Panel:
         ps = self.periods(sym, metric, "Q", basis, as_of)
         return ps[0].value if ps else None
 
+    def balance(self, sym: str, metric: str, basis: str, as_of: date, max_age: int = 400) -> float | None:
+        """Latest balance-sheet value known on as_of, on this basis or else the other, not older than max_age days."""
+        for b in (basis, "consolidated", "standalone"):
+            ps = self.periods(sym, metric, "BS", b, as_of)
+            if ps and ps[0].value is not None and (as_of - date.fromisoformat(ps[0].end)).days <= max_age:
+                return ps[0].value
+        return None
+
+    def flow_ttm(self, sym: str, metric: str, basis: str, as_of: date) -> float | None:
+        """Trailing twelve months of a cash-flow line filed only as half-year and full-year totals:
+        the last full year, rolled forward by the latest half (H + FY - same H a year earlier)."""
+        for b in (basis, "consolidated", "standalone"):
+            fy = self.periods(sym, metric, "FY", b, as_of)
+            if not fy or fy[0].value is None:
+                continue
+            fy_end = date.fromisoformat(fy[0].end)
+            val, end = fy[0].value, fy_end
+            hs = {p.end: p.value for p in self.periods(sym, metric, "H", b, as_of)}
+            if hs:
+                h_end = max(hs)
+                hd = date.fromisoformat(h_end)
+                prev = hs.get(hd.replace(year=hd.year - 1).isoformat())
+                if hd > fy_end and hs[h_end] is not None and prev is not None:
+                    val, end = hs[h_end] + fy[0].value - prev, hd
+            if (as_of - end).days <= 400:
+                return val
+        return None
+
     def _at(self, dates: list, closes: list, d: date) -> float | None:
         i = bisect.bisect_right(dates, d.isoformat()) - 1
         if i < 0 or (d - date.fromisoformat(dates[i])).days > 10:
@@ -212,6 +240,24 @@ def measures(p: Panel, sym: str, as_of: date, live: bool = False) -> dict[str, f
             opms = p.quarters(sym, "opm_pct", b, as_of, 8)
             out["opm_stability"] = -statistics.pstdev(opms) if opms else None
         out["npm"] = np_ / rev * 100 if np_ is not None and rev else None
+        # balance sheet and cash flow (BSE XBRL filings, March 2025 on)
+        equity = p.balance(sym, "total_equity", b, as_of)
+        if equity is not None and equity > 0:
+            out["roe_bs"] = np_ / equity * 100 if np_ is not None else None
+            out["book_yield_bs"] = equity / mcap * 100 if mcap else None
+            if not bank:
+                debt = p.balance(sym, "total_debt", b, as_of)
+                if debt is not None:
+                    out["debt_equity"] = debt / equity
+                    pbt, fin = p.ttm(sym, "pbt", b, as_of), p.ttm(sym, "interest", b, as_of)
+                    if pbt is not None:
+                        out["roce"] = (pbt + (fin or 0)) / (equity + debt) * 100
+        if not bank:
+            cfo, capex = p.flow_ttm(sym, "cfo", b, as_of), p.flow_ttm(sym, "capex", b, as_of)
+            if cfo is not None and np_ is not None and np_ > 0:
+                out["cash_conversion"] = min(cfo / np_ * 100, 100.0)   # profits fully backed by cash; more earns nothing
+            if cfo is not None and capex is not None and mcap:
+                out["fcf_yield"] = (cfo - capex) / mcap * 100
     # momentum, on split-adjusted prices
     out["ret_12_1"] = _ret(p, sym, as_of, 365, skip=30)
     out["ret_6m"] = _ret(p, sym, as_of, 182)
@@ -220,17 +266,18 @@ def measures(p: Panel, sym: str, as_of: date, live: bool = False) -> dict[str, f
     i = bisect.bisect_right(sd.adj_dates, as_of.isoformat())
     window = sd.adj_close[max(0, i - 200):i]
     out["vs_200dma"] = (window[-1] / (sum(window) / len(window)) - 1) * 100 if len(window) >= 150 else None
-    if live:
-        prof = sd.profile
-        out["book_yield"] = 100 / prof["pb"] if prof.get("pb") else None
-        out["roe"] = prof.get("roe_pct")
+    # P/B and ROE: BSE's current figures when grading today, else from the filed balance sheet
+    prof = sd.profile if live else {}
+    out["book_yield"] = 100 / prof["pb"] if prof.get("pb") else out.get("book_yield_bs")
+    out["roe"] = prof.get("roe_pct") if prof.get("roe_pct") is not None else out.get("roe_bs")
     return out
 
 
 # factor -> [(measure, higher_is_better)] for each kind of company
 FACTORS: dict[str, dict[str, list[tuple[str, bool]]]] = {
     "valuation": {
-        "general": [("earnings_yield", True), ("sales_yield", True), ("ebitda_yield", True), ("book_yield", True)],
+        "general": [("earnings_yield", True), ("sales_yield", True), ("ebitda_yield", True), ("book_yield", True),
+                    ("fcf_yield", True)],
         "bank": [("earnings_yield", True), ("book_yield", True), ("sales_yield", True)],
     },
     "growth": {
@@ -239,7 +286,8 @@ FACTORS: dict[str, dict[str, list[tuple[str, bool]]]] = {
         "bank": [("nii_growth", True), ("profit_growth", True), ("eps_growth", True), ("revenue_growth", True)],
     },
     "profitability": {
-        "general": [("opm", True), ("npm", True), ("roe", True), ("opm_stability", True)],
+        "general": [("opm", True), ("npm", True), ("roe", True), ("opm_stability", True), ("roce", True),
+                    ("cash_conversion", True), ("debt_equity", False)],
         "bank": [("roa_pct", True), ("roe", True), ("gnpa_pct", False), ("nnpa_pct", False), ("cost_income", False)],
     },
     "momentum": {
@@ -260,10 +308,13 @@ MEASURE_LABELS = {
     "book_yield": "Book / price %", "revenue_growth": "Revenue growth TTM %", "ebitda_growth": "EBITDA growth TTM %",
     "eps_growth": "EPS growth TTM %", "revenue_growth_q": "Revenue growth, latest quarter YoY %",
     "revenue_cagr_3y": "Revenue CAGR 3y %", "nii_growth": "NII growth TTM %", "profit_growth": "Profit growth TTM %",
-    "opm": "EBITDA margin TTM %", "npm": "Net margin TTM %", "roe": "ROE % (BSE)", "opm_stability": "Margin stability",
+    "opm": "EBITDA margin TTM %", "npm": "Net margin TTM %", "roe": "ROE %", "opm_stability": "Margin stability",
     "roa_pct": "ROA % (quarter)", "gnpa_pct": "Gross NPA %", "nnpa_pct": "Net NPA %", "cost_income": "Cost / income %",
     "ret_12_1": "Return 12m ex last month %", "ret_6m": "Return 6m %", "ret_3m": "Return 3m %",
     "vs_200dma": "Price vs 200-day average %", "profit_growth_q": "Profit growth, latest quarter YoY %",
     "profit_accel": "Change in profit growth, pts", "profit_up_quarters": "Quarters of YoY profit growth (of 4)",
     "pe": "P/E", "mcap_cr": "Market cap ₹ cr",
+    "roce": "ROCE % (TTM, latest balance sheet)", "debt_equity": "Debt / equity", "cash_conversion":
+    "Operating cash flow / net profit % (capped at 100)", "fcf_yield": "Free cash flow / market cap %",
+    "roe_bs": "ROE % (TTM, latest balance sheet)", "book_yield_bs": "Book / market cap %",
 }

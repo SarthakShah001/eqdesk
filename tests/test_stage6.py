@@ -277,3 +277,22 @@ def test_liquid_list_by_traded_value(conn):
     assert universe.members(conn, ("liquid3",)) == ["S3", "S4", "S5"]
     hist = conn.execute("SELECT COUNT(*) FROM universe_history WHERE list='liquid3' AND to_date IS NULL").fetchone()[0]
     assert hist == 3
+
+
+def test_balance_sheet_measures(conn, synth_panel):
+    p, _ = synth_panel
+    m = inputs.measures(p, "LAGGARD", TODAY)
+    assert m["debt_equity"] == pytest.approx(2.0)
+    r = inputs.measures(p, "RICHMARG", TODAY)
+    assert r["roce"] > 30 and r["roe"] == pytest.approx(r["roe_bs"])     # no live BSE ROE: from the balance sheet
+    assert r["cash_conversion"] == pytest.approx(100.0) and r["fcf_yield"] > 0
+    # TTM cash flow rolls the full year forward by the latest half: H26 + FY26 - H25
+    h26 = p.periods("RICHMARG", "cfo", "H", "standalone", TODAY)[0].value
+    fy26 = p.periods("RICHMARG", "cfo", "FY", "standalone", TODAY)[0].value
+    h25 = p.periods("RICHMARG", "cfo", "H", "standalone", TODAY)[1].value
+    assert p.flow_ttm("RICHMARG", "cfo", "standalone", TODAY) == pytest.approx(h26 + fy26 - h25)
+    # before the first filing (Mar-25 balance sheet, filed May-25) there is none, and grades still form
+    early = date(2025, 4, 30)
+    assert inputs.measures(p, "RICHMARG", early).get("roce") is None
+    res = grades.compute(p, early, live=False, min_peers=8)
+    assert res["RICHMARG"]["profitability"]["score"] is not None

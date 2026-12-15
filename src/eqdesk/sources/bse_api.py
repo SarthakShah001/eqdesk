@@ -17,10 +17,13 @@ import time
 from typing import Any, Protocol
 
 BASE = "https://api.bseindia.com/BseIndiaAPI/api/"
+SITE = "https://www.bseindia.com"
 
 
 class BseApiLike(Protocol):
     def get(self, name: str, **params) -> Any: ...
+
+    def get_file(self, path: str) -> str | None: ...
 
 
 class BseApi:
@@ -47,6 +50,19 @@ class BseApi:
             except ValueError:
                 pass
         return d
+
+    def get_file(self, path: str) -> str | None:
+        """A filing document on BSE's site (XBRL files are served from www.bseindia.com)."""
+        if not path.startswith(("/", SITE + "/")):
+            raise ValueError("only BSE paths")
+        url = path if path.startswith("http") else SITE + path
+        wait = self.pause - (time.monotonic() - self._last)
+        if wait > 0:
+            time.sleep(wait)
+        r = self.session.get(url, timeout=max(self.timeout, 90))
+        self._last = time.monotonic()
+        r.raise_for_status()
+        return r.text or None
 
 
 # ------------------------------------------------------------------ endpoint wrappers
@@ -91,4 +107,11 @@ def shareholding(api: BseApiLike, code: str) -> list[dict]:
 def peers(api: BseApiLike, code: str) -> list[dict]:
     """BSE's peer group for the stock (itself first), with latest-quarter figures and holdings."""
     d = api.get("EQPeerGp", scripcode=code, scripcomare="")
+    return (d or {}).get("Table") or [] if isinstance(d, dict) else []
+
+
+def integrated_filings(api: BseApiLike, code: str) -> list[dict]:
+    """The company's integrated financial filings (SEBI XBRL, Mar 2025 on): one row per period and basis,
+    with Quarter_Name ('Consolidated-Sep-Hly-2026'), filing_date_time, revised_date_time and xbrlurl."""
+    d = api.get("Integratedfinancedata", scripcode=code)
     return (d or {}).get("Table") or [] if isinstance(d, dict) else []

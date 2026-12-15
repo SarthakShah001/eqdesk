@@ -12,7 +12,7 @@ import time
 import traceback
 import urllib.request
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Callable
 
 from . import db

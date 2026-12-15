@@ -39,6 +39,13 @@ METRICS: dict[str, str] = {
     "interest_earned": "inr_cr", "interest_expended": "inr_cr", "employee_cost": "inr_cr", "exceptional": "inr_cr",
     "provisions": "inr_cr", "equity_capital": "inr_cr", "reserves": "inr_cr", "face_value": "inr",
     "gnpa_amt": "inr_cr", "nnpa_amt": "inr_cr", "cet1_pct": "pct", "roa_pct": "pct",
+    # stage 2b: balance sheet and cash flow from BSE's integrated XBRL filings
+    "equity_parent": "inr_cr", "borrowings_lt": "inr_cr", "borrowings_st": "inr_cr", "bank_balances": "inr_cr",
+    "current_investments": "inr_cr", "noncurrent_investments": "inr_cr", "receivables": "inr_cr",
+    "inventories": "inr_cr", "payables": "inr_cr", "current_assets": "inr_cr", "current_liabilities": "inr_cr",
+    "ppe": "inr_cr", "cwip": "inr_cr", "goodwill": "inr_cr", "total_liabilities": "inr_cr",
+    "investments": "inr_cr", "borrowings": "inr_cr", "bank_capital": "inr_cr", "bank_reserves": "inr_cr",
+    "cash_rbi": "inr_cr", "cfi": "inr_cr", "cff": "inr_cr", "dividends_paid": "inr_cr",
     # ownership
     "promoter_pct": "pct", "public_pct": "pct", "fii_pct": "pct", "dii_pct": "pct", "pledged_pct": "pct",
 }
@@ -63,7 +70,7 @@ class FundamentalsSource(Protocol):
     def fetch(self, symbol: str, bse_code: str | None) -> list[FundamentalRow]: ...
 
 
-DEFAULT_RANKS = {"manual_csv": 10, "xbrl": 20, "bse_results": 30, "bse_snapshot": 50}
+DEFAULT_RANKS = {"manual_csv": 10, "xbrl": 20, "bse_xbrl": 20, "bse_results": 30, "bse_snapshot": 50}
 
 
 def ensure_ranks(conn: sqlite3.Connection, ranks: dict[str, int] | None = None) -> None:
@@ -73,19 +80,24 @@ def ensure_ranks(conn: sqlite3.Connection, ranks: dict[str, int] | None = None) 
     conn.commit()
 
 
-def store_rows(conn: sqlite3.Connection, rows: Iterable[FundamentalRow]) -> int:
-    """Upsert rows. An existing number keeps its earlier known_at (first sighting wins)."""
+def store_rows(conn: sqlite3.Connection, rows: Iterable[FundamentalRow], keep_existing: bool = False) -> int:
+    """Upsert rows. An existing number keeps its earlier known_at (first sighting wins).
+
+    keep_existing=True only fills gaps: a number already stored is left alone
+    (for comparatives, whose restated value must not take the original's date).
+    """
     now = now_ist().isoformat()
+    on_conflict = ("DO NOTHING" if keep_existing else
+                   """DO UPDATE SET value=excluded.value, fetched_at=excluded.fetched_at,
+                 known_at=MIN(fundamentals.known_at, excluded.known_at)""")
     n = 0
     for r in rows:
         if r.metric not in METRICS:
             raise ValueError(f"unknown metric {r.metric!r}; add it to METRICS")
         conn.execute(
-            """INSERT INTO fundamentals (symbol, period_end, period_type, basis, metric, value, unit, source, known_at, fetched_at)
+            f"""INSERT INTO fundamentals (symbol, period_end, period_type, basis, metric, value, unit, source, known_at, fetched_at)
                VALUES (:symbol,:period_end,:period_type,:basis,:metric,:value,:unit,:source,:known_at,:now)
-               ON CONFLICT(symbol, period_end, period_type, basis, metric, source) DO UPDATE SET
-                 value=excluded.value, fetched_at=excluded.fetched_at,
-                 known_at=MIN(fundamentals.known_at, excluded.known_at)""",
+               ON CONFLICT(symbol, period_end, period_type, basis, metric, source) {on_conflict}""",
             {**asdict(r), "now": now},
         )
         n += 1

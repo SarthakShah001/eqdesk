@@ -55,14 +55,14 @@ Updated 15 Dec 2026.
 | Bank income statement (interest earned, NII, provisions, NPAs, capital ratios) | BSE results | Built | 6 |
 | YoY growth rows and charts | BSE results | Built | 6 |
 | Full statement exactly as filed | BSE results | Built | 6 |
-| Balance sheet (assets, equity, borrowings, receivables, inventory, cash) | BSE XBRL | Next | 2 |
-| Bank balance sheet (advances, deposits, investments) | BSE XBRL | Next | 2 |
-| Cash flow statement (operating, investing, capex, free cash flow) | BSE XBRL | Next | 2 |
+| Balance sheet (assets, equity, borrowings, receivables, inventory, cash) | BSE XBRL | Built: Mar 2024 on (comparatives), not yet run live at scale | 2 |
+| Bank balance sheet (advances, deposits, investments) | BSE XBRL | Built; NBFC formats not yet mapped | 2 |
+| Cash flow statement (operating, investing, capex, free cash flow) | BSE XBRL | Built: half-year and full-year | 2 |
 | Balance sheet and cash flow before Mar 2025 | older results XBRL or annual-report XBRL | Free: endpoint not yet found | 2 |
 | Segment results | BSE XBRL (segment tags) | Next | 3 |
-| Ratios: ROCE, debt/equity, interest cover, working-capital days, asset turnover | BSE XBRL + BSE results | Next | 3 |
+| Ratios: ROCE, debt/equity, interest cover, working-capital days, asset turnover | BSE XBRL + BSE results | Partial: ROCE, debt/equity, net debt, current ratio, cash conversion, FCF yield built | 3 |
 | Excel/CSV export of a company's financials | own store | Free | 3 |
-| Restated/revised filings handled by filing date | BSE XBRL (`revised_date_time`) | Next | 2 |
+| Restated/revised filings handled by filing date | BSE XBRL (`revised_date_time`) | Built: a restatement never takes the original's date | 2 |
 
 ## 3. Valuation
 
@@ -97,7 +97,7 @@ Updated 15 Dec 2026.
 | Point-in-time inputs (filing dates, never look-ahead) | own store | Built | 6 |
 | Backtest: quintile returns, spread, hit rate, information coefficient | own grades | Built: run after backfill | 6 |
 | Grade history per stock and grade-change list | own grades | Partial: stored daily, no page yet | 6 |
-| Quality grade (ROCE, debt, cash conversion) | BSE XBRL | Next | 6 |
+| Quality measures in the profitability grade (ROCE, debt/equity, cash conversion; FCF yield in valuation) | BSE XBRL | Built | 6 |
 | Financial-health / bankruptcy risk score (Altman-style, interest cover) | BSE XBRL | Next | 6 |
 | Top-rated lists by sector | own grades | Partial: screener presets | 7 |
 | Custom factor weights per user | config | Partial: config file, no UI | 6 |
@@ -220,5 +220,6 @@ cross-asset view.
 Only one thing in this list has no free source: **analyst consensus estimates**
 (estimates, revisions, surprises). Everything else is built, or is free from
 Kite, BSE or files you download. The one weak spot among the free sources is
-balance-sheet and cash-flow history from before Mar 2025, which needs an older
+balance-sheet and cash-flow history from before Mar 2024 (the XBRL filings
+start with Mar 2025 and carry one year of comparatives), which needs an older
 BSE XBRL source we haven't found yet.

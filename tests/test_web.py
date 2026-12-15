@@ -138,6 +138,16 @@ def test_every_page_on_a_graded_market(cfg, conn):
             assert 'class="gcard' in html
         code, html = site.page(f"/stocks/{sym}", {"tab": "financials", "period": "FY"})
         assert code == 200
+        code, html = site.page(f"/stocks/{sym}", {"tab": "financials", "period": "BS"})
+        assert code == 200 and "Total equity" in html and "Mar 2026" in html
+        code, html = site.page(f"/stocks/{sym}", {"tab": "financials", "period": "CF"})
+        assert code == 200 and ("H1 FY27" in html or sym == "GOODBANK")
+    code, html = site.page("/stocks/CHEAPCO", {"tab": "financials", "period": "BS"})
+    assert "Debt / equity" in html and "0.30x" in html
+    code, html = site.page("/stocks/CHEAPCO", {"tab": "financials", "period": "CF"})
+    assert "Free cash flow" in html
+    code, html = site.page("/stocks/CHEAPCO", {})
+    assert "ROCE" in html and "Debt / equity" in html
     code, html = site.page("/stocks/ROCKET", {"tab": "momentum"})
     assert 'type="application/json"' in html and "Nifty 50" in html
     code, html = site.page("/screener", {})
