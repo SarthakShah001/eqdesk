@@ -205,7 +205,7 @@ logged in that morning), add to `crontab -e`:
 | Daily candles | Kite historical API | Paid plan; 3 requests a second; current listings only (no delisted stocks) |
 | Index constituents | CSV you download from NSE Indices | Imported, never fetched by the tool |
 | Results history | BSE's JSON API (`api.bseindia.com`, the same calls its own pages make) | Every quarter and year, standalone and consolidated, back to about 2011; dated by the filing |
-| Balance sheet and cash flow | BSE's integrated XBRL filings (SEBI format) | Half-year and full-year files from Mar 2025, with comparatives back to Mar 2024; nothing earlier yet |
+| Balance sheet and cash flow | BSE's integrated XBRL filings (SEBI format) | Half-year and full-year files from Mar 2025 (prior-year columns fill a few earlier cash-flow periods); nothing earlier yet |
 | Analyst estimates | none | No free source; the only feature that would need a paid plan |
 
 NSE's website is not scraped. BSE scrip codes come from the Kite BSE

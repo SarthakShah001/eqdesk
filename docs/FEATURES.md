@@ -55,7 +55,7 @@ Updated 15 Dec 2026.
 | Bank income statement (interest earned, NII, provisions, NPAs, capital ratios) | BSE results | Built | 6 |
 | YoY growth rows and charts | BSE results | Built | 6 |
 | Full statement exactly as filed | BSE results | Built | 6 |
-| Balance sheet (assets, equity, borrowings, receivables, inventory, cash) | BSE XBRL | Built: Mar 2024 on (comparatives), not yet run live at scale | 2 |
+| Balance sheet (assets, equity, borrowings, receivables, inventory, cash) | BSE XBRL | Built: Mar 2025 on; live-tested on 7 stocks, full run pending | 2 |
 | Bank balance sheet (advances, deposits, investments) | BSE XBRL | Built; NBFC formats not yet mapped | 2 |
 | Cash flow statement (operating, investing, capex, free cash flow) | BSE XBRL | Built: half-year and full-year | 2 |
 | Balance sheet and cash flow before Mar 2025 | older results XBRL or annual-report XBRL | Free: endpoint not yet found | 2 |
@@ -220,6 +220,6 @@ cross-asset view.
 Only one thing in this list has no free source: **analyst consensus estimates**
 (estimates, revisions, surprises). Everything else is built, or is free from
 Kite, BSE or files you download. The one weak spot among the free sources is
-balance-sheet and cash-flow history from before Mar 2024 (the XBRL filings
-start with Mar 2025 and carry one year of comparatives), which needs an older
+balance-sheet and cash-flow history from before Mar 2025 (the XBRL filings
+start there; the first file's prior-year column holds only cash), which needs an older
 BSE XBRL source we haven't found yet.

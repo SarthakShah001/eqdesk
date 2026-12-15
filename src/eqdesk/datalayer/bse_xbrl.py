@@ -5,7 +5,8 @@ exchanges as inline XBRL under SEBI's taxonomy (`in-capmkt`). BSE lists each
 company's filings (`Integratedfinancedata`) with the filing time and a link to
 the file. The half-yearly and yearly files carry the balance sheet at the
 period end and the cash flow for the year to date, plus the previous year's
-comparatives, which reach back to March 2024.
+comparatives (the first file, March 2025, has only cash in its prior-year
+column, so balance sheets start at March 2025).
 
 Every number is dated by the filing (or its revision) time, so a backtest
 never sees a balance sheet before it was public. Files are read oldest first;
