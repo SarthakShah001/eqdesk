@@ -26,6 +26,9 @@ calendar:
 
 filings:
   initial_lookback_days: 3  # first run: how far back to pull announcements
+  # Whole-market announcements (every BSE company, ~500 a day): `eqdesk sync announcements
+  # --since YYYY-MM-DD` backfills; the daily run keeps the last few days current.
+  market_history_start: "2021-01-01"
   brief_hours: 24           # filings window shown in the brief
   hide_below_importance: 2  # importance 1 = routine compliance noise
 
@@ -58,6 +61,23 @@ prices:
             "NIFTY CONSUMPTION", "NIFTY HEALTHCARE", "INDIA VIX",
             # NSE's own factor indices: benchmarks for the grades backtest
             "NIFTY200MOMENTM30", "NIFTY200 VALUE 30", "NIFTY100 QUALTY30", "NIFTY ALPHA 50", "NIFTY500 EQUAL WEIGHT"]
+
+futures:
+  # Daily continuous futures series from Kite (stitched across expiries, not roll-adjusted),
+  # stored as EXCHANGE:NAME in the daily prices. Kite serves continuous data for NFO and MCX;
+  # a series it refuses is reported in the data gaps.
+  history_start: "2012-01-01"
+  continuous:
+    - {exchange: MCX, name: GOLD}
+    - {exchange: MCX, name: SILVER}
+    - {exchange: MCX, name: CRUDEOIL}
+    - {exchange: MCX, name: NATURALGAS}
+    - {exchange: MCX, name: COPPER}
+    - {exchange: MCX, name: ZINC}
+    - {exchange: MCX, name: ALUMINIUM}
+    - {exchange: CDS, name: USDINR}
+    - {exchange: NFO, name: NIFTY}
+    - {exchange: NFO, name: BANKNIFTY}
 
 corporate_actions:
   history_start: "2010-01-01"
@@ -107,7 +127,17 @@ llm:
   overview_in_brief: true   # a short "what matters" paragraph at the top of the brief
 
 news:
-  # Publisher RSS feeds, headlines and links only, for your own reading.
-  # Check each publisher's terms before adding a feed. Empty by default.
-  feeds: []
-  #  - {name: "Example", url: "https://example.com/rss"}
+  # Publisher RSS feeds, headlines and links only, for your own reading (each publisher
+  # offers these feeds to readers; a product would need their terms checked). RSS holds only
+  # the latest items, so history builds up from the first run: sync often.
+  feeds:
+    - {name: "ET Markets", url: "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"}
+    - {name: "ET Stocks", url: "https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146842.cms"}
+    - {name: "Moneycontrol business", url: "https://www.moneycontrol.com/rss/business.xml"}
+    - {name: "Moneycontrol markets", url: "https://www.moneycontrol.com/rss/marketreports.xml"}
+    - {name: "Mint markets", url: "https://www.livemint.com/rss/markets"}
+    - {name: "Mint companies", url: "https://www.livemint.com/rss/companies"}
+    - {name: "Business Standard markets", url: "https://www.business-standard.com/rss/markets-106.rss"}
+    - {name: "Business Standard companies", url: "https://www.business-standard.com/rss/companies-101.rss"}
+    - {name: "BusinessLine markets", url: "https://www.thehindubusinessline.com/markets/feeder/default.rss"}
+    - {name: "BusinessLine companies", url: "https://www.thehindubusinessline.com/companies/feeder/default.rss"}

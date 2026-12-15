@@ -100,6 +100,63 @@ def sync_filings(conn: sqlite3.Connection, cfg: Config, bse, codes: dict[str, st
     return counts
 
 
+def sync_market(conn: sqlite3.Connection, bse, start, end, pause: float = 0.3, progress=print,
+                max_pages: int = 80, sleep=None) -> dict:
+    """Every company's BSE announcements, one day at a time, newest day first.
+
+    A day is fetched once (the last two days again on each run, as late filings
+    arrive); the run can stop and resume. Filings are mapped to NSE symbols by
+    BSE code; BSE-only companies keep their code and company name with no symbol.
+    The raw JSON is not kept for these, to keep the store small.
+    """
+    import time as _time
+
+    from ..db import fetched_since, mark_fetched
+
+    sleep = sleep or _time.sleep
+    code_map = {str(c): s for s, c in conn.execute("SELECT symbol, bse_code FROM securities WHERE bse_code IS NOT NULL")}
+    today = now_ist().date()
+    stats = {"days": 0, "new": 0, "mapped": 0, "failed": []}
+    day = end
+    while day >= start:
+        key = day.isoformat()
+        if (today - day).days > 2 and fetched_since(conn, "bse_ann_day", key, "0"):
+            day -= timedelta(days=1)
+            continue
+        try:
+            items, page, total = [], 1, None
+            while page <= max_pages:
+                d = datetime.combine(day, datetime.min.time())
+                data = bse.announcements(page_no=page, from_date=d, to_date=d)
+                sleep(pause)
+                table = (data or {}).get("Table") or []
+                items.extend(table)
+                total = int(((data.get("Table1") or [{}])[0] or {}).get("ROWCNT") or 0)
+                if not table or len(items) >= total:
+                    break
+                page += 1
+            norm = []
+            for r in items:
+                f = bse_src.normalise_announcement(r)
+                f["raw_json"] = None
+                f["symbol"] = code_map.get(str(f.get("bse_code") or ""))
+                norm.append(f)
+            new = store_filings(conn, norm, None)
+            stats["new"] += new
+            stats["mapped"] += sum(1 for f in norm if f["symbol"])
+            stats["days"] += 1
+            mark_fetched(conn, "bse_ann_day", key, ok=len(items) >= (total or 0),
+                         note=f"{len(items)} of {total}, {new} new")
+            conn.commit()
+        except Exception as exc:  # noqa: BLE001  (one bad day must not stop the rest)
+            stats["failed"].append((key, repr(exc)[:120]))
+        if stats["days"] and stats["days"] % 20 == 0:
+            progress(f"announcements: back to {key}, {stats['new']} new so far")
+        day -= timedelta(days=1)
+    tag_with_rules(conn)
+    return stats
+
+
 def store_filings(conn: sqlite3.Connection, items: list[dict], symbol: str | None) -> int:
     now = now_ist().isoformat()
     new = 0
@@ -111,7 +168,7 @@ def store_filings(conn: sqlite3.Connection, items: list[dict], symbol: str | Non
                  subject, category, subcategory, body, url, attachment_url, critical, raw_json, fetched_at)
                VALUES (:id,:source,:bse_code,:symbol,:company,:published_at,:headline,:subject,:category,
                  :subcategory,:body,:url,:attachment_url,:critical,:raw_json,:fetched_at)""",
-            {**f, "symbol": symbol, "fetched_at": now},
+            {**f, "symbol": symbol if symbol is not None else f.get("symbol"), "fetched_at": now},
         )
         new += cur.rowcount
     conn.commit()
@@ -121,19 +178,21 @@ def store_filings(conn: sqlite3.Connection, items: list[dict], symbol: str | Non
 # ---------------------------------------------------------------- tagging
 
 
-def tag_with_rules(conn: sqlite3.Connection) -> int:
-    rows = conn.execute(
-        "SELECT f.* FROM filings f LEFT JOIN filing_tags t ON t.filing_id=f.id WHERE t.filing_id IS NULL"
-    ).fetchall()
+def tag_with_rules(conn: sqlite3.Connection, batch: int = 5000) -> int:
     now = now_ist().isoformat()
-    for r in rows:
-        tag, imp = rule_tag(r)
-        conn.execute(
+    n = 0
+    while True:
+        rows = conn.execute(
+            "SELECT f.id, f.subcategory, f.category, f.headline, f.subject, f.critical FROM filings f "
+            "LEFT JOIN filing_tags t ON t.filing_id=f.id WHERE t.filing_id IS NULL LIMIT ?", (batch,)).fetchall()
+        if not rows:
+            break
+        conn.executemany(
             "INSERT INTO filing_tags (filing_id, tag, importance, summary, tagger, tagged_at) VALUES (?,?,?,?,?,?)",
-            (r["id"], tag, imp, None, "rules", now),
-        )
-    conn.commit()
-    return len(rows)
+            [(r["id"], *rule_tag(r), None, "rules", now) for r in rows])
+        conn.commit()
+        n += len(rows)
+    return n
 
 
 LLM_SYSTEM = """You triage Indian stock exchange announcements for one private investor who \

@@ -24,7 +24,7 @@ from .portfolio import snapshot
 from .sources import bse as bse_src
 from .sources import kite as kite_src
 
-KITE_EXCHANGES = ("NSE", "BSE", "NFO", "BFO")
+KITE_EXCHANGES = ("NSE", "BSE", "NFO", "BFO", "MCX", "CDS")
 
 
 # ---------------------------------------------------------------- steps (each returns a status string)
@@ -80,6 +80,36 @@ def step_filings(conn, cfg, bse, codes, gaps):
     except Exception as exc:
         gaps["filings"] = f"failed: {exc}"
     fil.tag_with_rules(conn)
+
+
+def market_symbols(conn) -> list[str]:
+    """Every listed stock: the whole NSE list, plus anything already in the store."""
+    return universe.members(conn, ("nse_all", "liquid500", "nifty500", "watchlist", "holdings"))
+
+
+def step_market_filings(conn, cfg, bse, gaps, since=None, quiet=False):
+    """Whole-market BSE announcements: the last few days, or a backfill from `since`."""
+    if bse is None:
+        gaps["market_filings"] = "skipped: BSE client unavailable"
+        return
+    step_codes(conn, None, gaps, market_symbols(conn))       # BSE codes from Kite's BSE list (no extra calls)
+    today = now_ist().date()
+    start = since or today - timedelta(days=3)
+    st = fil.sync_market(conn, bse, start, today, progress=(lambda m: None) if quiet else print)
+    print(f"market announcements: {st['new']} new over {st['days']} days ({st['mapped']} matched to NSE symbols)")
+    gaps["market_filings"] = (f"{len(st['failed'])} days failed, e.g. {st['failed'][0][0]}: {st['failed'][0][1]}"
+                              if st["failed"] else "ok")
+
+
+def step_futures(conn, cfg, kite, gaps):
+    if kite is None:
+        gaps["futures"] = "skipped: Kite not logged in"
+        return
+    from .datalayer import futures
+
+    st = futures.sync_continuous(conn, cfg, kite)
+    print(f"futures series: {st['series']} series, {st['candles']} candles")
+    gaps["futures"] = "; ".join(f"{k}: {v}" for k, v in st["problems"].items()) or "ok"
 
 
 def step_llm_tag(conn, cfg, gaps, client):
@@ -191,9 +221,11 @@ def cmd_sync(cfg: Config, args) -> int:
     if why:
         gaps["kite"] = why
     what = args.what
-    if what in ("all", "universe", "instruments", "filings", "calendar", "prices", "actions", "fundamentals"):
+    if what in ("all", "universe", "instruments", "filings", "calendar", "prices", "actions", "fundamentals",
+                "announcements", "futures"):
         step_universe(conn, cfg, kite, gaps, force_instruments=(what == "instruments"))
-    bse = _bse_client(cfg, gaps) if what in ("all", "filings", "calendar", "actions", "fundamentals", "results") else None
+    bse = (_bse_client(cfg, gaps) if what in ("all", "filings", "calendar", "actions", "fundamentals", "results",
+                                              "announcements") else None)
     codes = step_codes(conn, bse, gaps) if what in ("all", "filings", "calendar") else {}
     if what in ("all", "actions", "fundamentals"):
         data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
@@ -215,8 +247,15 @@ def cmd_sync(cfg: Config, args) -> int:
         gaps.update({f"calendar:{k}": v for k, v in cal.sync_calendar(conn, cfg, bse=bse).items()})
     if what in ("all", "filings"):
         step_filings(conn, cfg, bse, codes, gaps)
+    if what in ("all", "announcements"):
+        since = (date.fromisoformat(args.since) if args.since else
+                 date.fromisoformat(str(cfg.get("filings.market_history_start", "2021-01-01")))
+                 if what == "announcements" else None)
+        step_market_filings(conn, cfg, bse, gaps, since=since)
+    if what in ("all", "futures"):
+        step_futures(conn, cfg, kite, gaps)
     if what in ("all", "news"):
-        gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, universe.members(conn)).items()})
+        gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, market_symbols(conn)).items()})
     _print_gaps(gaps)
     return 0
 
@@ -293,12 +332,14 @@ def cmd_daily(cfg: Config, args) -> int:
     codes = step_codes(conn, bse, gaps)
     gaps.update({f"calendar:{k}": v for k, v in cal.sync_calendar(conn, cfg, bse=bse).items()})
     step_filings(conn, cfg, bse, codes, gaps)
+    step_market_filings(conn, cfg, bse, gaps, quiet=True)
     client = _llm_client(cfg, gaps)
     step_llm_tag(conn, cfg, gaps, client)
-    gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, universe.members(conn)).items()})
+    gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, market_symbols(conn)).items()})
     step_implied(conn, cfg, kite, gaps)
     # stage 2: incremental prices, weekly-refreshed actions and fundamentals, event outcomes
     data_run.step_prices(conn, cfg, kite, gaps)
+    step_futures(conn, cfg, kite, gaps)
     data_codes = step_codes(conn, bse, gaps, data_run.data_symbols(conn, cfg))
     data_run.step_actions(conn, cfg, bse, data_codes, gaps)
     data_run.step_fundamentals(conn, cfg, bse, data_codes, gaps)
@@ -586,7 +627,8 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("sync", help="pull data from sources")
     sp.add_argument("what", nargs="?", default="all",
                     choices=["all", "universe", "instruments", "calendar", "filings", "news",
-                             "prices", "actions", "fundamentals", "results"])
+                             "prices", "actions", "fundamentals", "results", "announcements", "futures"])
+    sp.add_argument("--since", help="announcements: backfill from this date (YYYY-MM-DD)")
     sp.add_argument("--full", action="store_true", help="prices: refetch from prices.history_start")
     sp.add_argument("--symbols", nargs="*", help="prices: only these symbols")
     sp.add_argument("--list", nargs="*", help="results: these universe lists (e.g. nifty500) instead of watchlist+holdings")

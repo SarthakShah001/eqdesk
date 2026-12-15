@@ -6,7 +6,7 @@ each stage plugs in, so the structure set up now doesn't need rework.
 | Stage | Status |
 |---|---|
 | 1. Event desk | Done; not yet run against live data |
-| 2. Data layer | Done: daily history for every NSE equity and 26 indices (Kite), top-500 liquidity list, corporate actions, P&L history from BSE's results API (about 2011 on), event outcomes, balance sheet and cash flow from BSE's integrated XBRL filings (Mar 2025 on; live-tested on 7 stocks, full run pending). Next: NBFC balance-sheet tags; older history |
+| 2. Data layer | Done: daily history for every NSE equity and 26 indices (Kite), top-500 liquidity list, corporate actions, P&L history from BSE's results API (6 years by default; BSE has about 2011 on), event outcomes, balance sheet and cash flow from BSE's integrated XBRL filings (Mar 2025 on; live-tested on 7 stocks, full run pending). Next: NBFC balance-sheet tags; older history |
 | 3. Stock pages | Done: pages, price adjustment for splits and bonuses, `eqdesk doctor` |
 | 4. Portfolio | Done: snapshots, tradebook import, tax lots, XIRR vs Nifty, exposure, risk, page |
 | 5. Transcripts and notes | Not started (summaries need a paid LLM: ask first) |

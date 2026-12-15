@@ -148,7 +148,9 @@ Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
 `eqdesk tag [--llm]`, `eqdesk implied-move`, `eqdesk brief [--no-llm]`,
 `eqdesk usage`, `eqdesk universe show [list]`, `eqdesk fundamentals SYMBOL`,
 `eqdesk outcomes`, `eqdesk pages [SYMBOL ...]`, `eqdesk portfolio [--no-sync]`,
-`eqdesk backfill` (whole-market price history, then results), `eqdesk grades
+`eqdesk backfill` (whole-market price history, then results),
+`eqdesk sync announcements [--since 2021-01-01]` (every BSE company's filings),
+`eqdesk sync futures` (daily commodity, rupee and index futures series), `eqdesk grades
 [--backtest]`, `eqdesk serve` (the browser app at http://127.0.0.1:8765).
 
 ### Portfolio history from Console
@@ -200,11 +202,13 @@ logged in that morning), add to `crontab -e`:
 | Announcements, results calendar, corporate actions | BSE, through the unofficial [`bse`](https://bennythadikaran.github.io/BseIndiaApi/) library | Unofficial; queried per scrip code. If BSE changes its API, this breaks until the library updates |
 | US CPI and jobs dates | FRED API | Free key |
 | RBI, FOMC, confirmed CPI dates | `config/macro_events.yaml` | You fill these from the official schedules |
-| Headlines | RSS feeds you add in settings | Headlines and links only; check each publisher's terms first |
+| Headlines | 10 publisher RSS feeds (ET, Moneycontrol, Mint, Business Standard, BusinessLine) | Headlines and links only; only recent items, so history builds from the first run |
+| Every company's announcements | BSE, whole market by day | About 500 a day; backfilled from 2021 |
+| Commodity, rupee and index futures | Kite continuous futures (MCX, CDS, NFO) | Daily, stitched across expiries, not roll-adjusted |
 | Trades history | Console tradebook CSV you download | Imported, never fetched by the tool; equity segment only |
 | Daily candles | Kite historical API | Paid plan; 3 requests a second; current listings only (no delisted stocks) |
 | Index constituents | CSV you download from NSE Indices | Imported, never fetched by the tool |
-| Results history | BSE's JSON API (`api.bseindia.com`, the same calls its own pages make) | Every quarter and year, standalone and consolidated, back to about 2011; dated by the filing |
+| Results history | BSE's JSON API (`api.bseindia.com`, the same calls its own pages make) | Every quarter and year, standalone and consolidated: 6 years by default (`fundamentals.history_years`; BSE has them back to about 2011); dated by the filing |
 | Balance sheet and cash flow | BSE's integrated XBRL filings (SEBI format) | Half-year and full-year files from Mar 2025 (prior-year columns fill a few earlier cash-flow periods); nothing earlier yet |
 | Analyst estimates | none | No free source; the only feature that would need a paid plan |
 

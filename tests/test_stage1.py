@@ -246,3 +246,22 @@ def test_daily_run_without_kite_still_writes_brief(project, today, monkeypatch):
     assert "KITE_API_KEY is not set" in text and "implied_move: skipped" in text
     # without the Kite instrument list, codes come from BSE search; the fake finds none
     assert "no BSE scrip code for HDFCBANK, INFY" in text
+
+
+def test_headline_matching_across_the_market(conn):
+    from eqdesk import universe as uv
+    from eqdesk.desk import news as nw
+
+    for sym, name in (("TATAMOTORS", "TATA MOTORS LTD"), ("ITC", "ITC LTD"), ("INDIANB", "INDIAN BANK"),
+                      ("TRENT", "TRENT LTD"), ("CAPITAL", "CAPITAL LTD"), ("IDEA", "VODAFONE IDEA LTD")):
+        uv.upsert_security(conn, sym, name=name)
+    pats = nw._patterns(conn, ["TATAMOTORS", "ITC", "INDIANB", "TRENT", "CAPITAL", "IDEA"])
+    assert nw.match(pats, "Tata Motors Q3 profit jumps") == ["TATAMOTORS"]
+    assert nw.match(pats, "ITC shares hit record high") == ["ITC"]
+    assert nw.match(pats, "Itc of the market") == []                       # ticker only as an uppercase word
+    assert nw.match(pats, "Indian Bank raises rates") == ["INDIANB"]
+    assert nw.match(pats, "Why every indian bank is raising rates") == []  # generic words: as written only
+    assert nw.match(pats, "Trent opens 50 stores") == ["TRENT"]
+    assert nw.match(pats, "Capital markets regulator acts") == []          # one generic word: not matched
+    assert nw.match(pats, "A bright idea for investors") == []
+    assert nw.match(pats, "Vodafone Idea gets relief") == ["IDEA"]

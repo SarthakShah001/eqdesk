@@ -105,7 +105,7 @@ def search(conn: sqlite3.Connection, q: str, limit: int = 10) -> list[dict]:
     seen = {r["symbol"] for r in out}
     if len(out) < limit:     # held or priced symbols that have no securities row yet
         for r in conn.execute("""SELECT symbol FROM (SELECT symbol FROM holdings_snapshots UNION SELECT symbol FROM
-                                 price_sync_state) WHERE symbol LIKE ? ORDER BY LENGTH(symbol), symbol LIMIT ?""",
+                                 price_sync_state) WHERE symbol LIKE ? AND symbol NOT LIKE '%:%' ORDER BY LENGTH(symbol), symbol LIMIT ?""",
                               (q + "%", limit)):
             if r[0] not in seen:
                 out.append({"symbol": r[0], "name": None})

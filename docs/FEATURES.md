@@ -19,7 +19,7 @@ Updated 15 Dec 2026.
 | Short name | What it is |
 |---|---|
 | Kite | Zerodha Kite Connect: instruments, daily history, quotes, holdings, positions, margins (personal-use licence) |
-| BSE results | BSE's results APIs: P&L by quarter and year back to about 2011, standalone and consolidated |
+| BSE results | BSE's results APIs: P&L by quarter and year (available back to about 2011; 6 years fetched by default), standalone and consolidated |
 | BSE XBRL | BSE's integrated financial filings (SEBI XBRL): balance sheet and cash flow, half-yearly and yearly, from Mar 2025 |
 | BSE profile | BSE company header, trading stats, shareholding summary, peer table |
 | BSE filings | BSE announcements and corporate actions |
@@ -42,6 +42,7 @@ Updated 15 Dec 2026.
 | Your position on the stock page | Kite, Console | Built | 4 |
 | Upcoming events for the stock | BSE filings | Built | 1 |
 | Index level charts (Nifty, sectors, VIX, factor indices) | Kite | Built | 2 |
+| Daily commodity, rupee and index futures series (gold, silver, crude, gas, base metals, USDINR, Nifty) | Kite continuous futures | Built: first live run pending | 2 |
 | Technical overlays: moving averages, RSI, volume bars | Kite | Free | 3 |
 | Intraday chart | Kite (minute candles) | Free | later |
 | Risk stats: beta, volatility, max drawdown | Kite | Partial: portfolio level only | 3 |
@@ -140,7 +141,8 @@ Updated 15 Dec 2026.
 |---|---|---|---|
 | Filings feed per stock with tags and importance | BSE filings | Built | 1 |
 | Daily digest of important filings | BSE filings | Built | 1 |
-| News headlines | RSS | Built | 1 |
+| News headlines from 10 publisher feeds, matched to every listed stock | RSS | Built: history builds from Dec 2026 | 1 |
+| Whole-market announcements archive (every BSE company, ~500 a day) | BSE filings | Built: backfill from 2021 | 2 |
 | Daily brief (markdown + web) | all of the above | Built | 1 |
 | One-line filing summaries | LLM | Built, off by default | 1 |
 | Earnings-call transcripts (from company filings) | BSE filings (PDF) | Free | 5 |

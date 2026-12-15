@@ -25,6 +25,7 @@ class FakeKite:
         self.today = today
         self.quote_calls: list[list[str]] = []
         self.history_calls: list[tuple] = []
+        self.continuous_calls: list[int] = []
         e1 = next_weekday(today, 1)            # next Tuesday
         e2 = e1 + timedelta(days=7)
         self.expiries = [e1, e2]
@@ -54,6 +55,9 @@ class FakeKite:
                                          exchange="NFO", segment="NFO-OPT", instrument_type=typ, expiry=exp,
                                          strike=float(k), lot_size=75, tick_size=0.05))
 
+        rows.append(dict(instrument_token=53505799, exchange_token="", tradingsymbol=f"GOLD{self.monthly:%y%b}FUT".upper(),
+                         name="GOLD", exchange="MCX", segment="MCX-FUT", instrument_type="FUT", expiry=self.monthly,
+                         strike=0.0, lot_size=1, tick_size=1.0))
         chain("NIFTY", self.expiries, range(23500, 24550, 50), 50)
         chain("BANKNIFTY", [self.monthly], range(51500, 53600, 100), 100)
         chain("HDFCBANK", [self.monthly], range(1600, 1820, 20), 20)
@@ -82,6 +86,8 @@ class FakeKite:
         """Weekday candles; close drifts by token so symbols differ. Mirrors kiteconnect's parsed output."""
         assert interval == "day" and isinstance(from_date, datetime) and (to_date - from_date).days < 2000
         self.history_calls.append((instrument_token, from_date.date(), to_date.date()))
+        if continuous:
+            self.continuous_calls.append(instrument_token)
         base = 100.0 + (instrument_token % 97)
         out = []
         d = from_date.date()
@@ -140,6 +146,7 @@ class FakeSession:
 class FakeBSE:
     def __init__(self, today: date):
         self.today = today
+        self.market_calls: list = []
         self.session = FakeSession()
         ts = datetime.combine(today, datetime.min.time()).replace(hour=now_ist().hour) - timedelta(hours=2)
         stamp = ts.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4]
@@ -176,6 +183,11 @@ class FakeBSE:
 
     def announcements(self, page_no=1, from_date=None, to_date=None, segment="equity", scripcode=None,
                       category="-1", subcategory="-1"):
+        if scripcode is None:      # whole market, 2 rows a page so paging is exercised
+            self.market_calls.append((page_no, from_date))
+            rows = [r for v in self.ann.values() for r in v] + [
+                {**self.ann["500180"][1], "NEWSID": "z9", "SCRIP_CD": 999999, "SLONGNAME": "BSE ONLY LTD"}]
+            return {"Table": rows[(page_no - 1) * 2: page_no * 2], "Table1": [{"ROWCNT": len(rows)}]}
         rows = self.ann.get(str(scripcode), [])
         return {"Table": rows if page_no == 1 else [], "Table1": [{"ROWCNT": len(rows)}]}
 
@@ -245,3 +257,18 @@ def conn(cfg):
 @pytest.fixture
 def today():
     return now_ist().date()
+
+
+@pytest.fixture(autouse=True)
+def no_network_feeds(monkeypatch):
+    """The default settings list real RSS feeds: tests never fetch them (a test may pass its own opener)."""
+    from eqdesk.sources import rss
+
+    real = rss.fetch
+
+    def fetch(url, opener=None):
+        if opener is not None:
+            return real(url, opener=opener)
+        return b"<rss><channel></channel></rss>"
+
+    monkeypatch.setattr(rss, "fetch", fetch)
