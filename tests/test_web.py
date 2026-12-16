@@ -155,6 +155,12 @@ def test_every_page_on_a_graded_market(cfg, conn):
     ctype, csv_text = site.api("/screener.csv", {})
     assert ctype.startswith("text/csv") and csv_text.splitlines()[0].startswith("symbol,name,sector")
     assert len(csv_text.splitlines()) >= 16
+    code, html = site.page("/research", {})
+    assert code == 200 and "eqdesk study" in html and "Not run yet" in html
+    (cfg.reports_dir).mkdir(parents=True, exist_ok=True)
+    (cfg.reports_dir / "event_study.md").write_text("# Event study\n\n| Kind | Events |\n|---|---:|\n| results | 5 |\n")
+    code, html = site.page("/research", {})
+    assert "<table" in html and "results" in html
     ctype, body = site.api("/api/search", {"q": "rock"})
     assert json.loads(body)[0]["symbol"] == "ROCKET"
 

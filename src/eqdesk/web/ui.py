@@ -22,7 +22,7 @@ ICONS = {
 
 NAV = [("Dashboard", "/", "dash"), ("Portfolio", "/portfolio", "port"), ("Screener", "/screener", "screen"),
        ("Grades", "/grades", "grades"), ("Events", "/events", "events"), ("Stocks", "/stocks", "list"),
-       ("Brief", "/brief", "brief"), ("Status", "/status", "status")]
+       ("Research", "/research", "grades"), ("Brief", "/brief", "brief"), ("Status", "/status", "status")]
 
 
 def esc(s) -> str:

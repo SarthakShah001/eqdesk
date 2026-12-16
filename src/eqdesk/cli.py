@@ -346,6 +346,12 @@ def cmd_daily(cfg: Config, args) -> int:
     data_run.step_results(conn, cfg, bse, data_codes, gaps)
     data_run.step_adjust(conn, cfg, gaps)
     data_run.step_outcomes(conn, cfg, gaps)
+    try:   # event study: measure new filings (the report is rewritten by `eqdesk study`)
+        from .quant import events as ev
+
+        ev.compute(conn, progress=lambda m: None)
+    except Exception as exc:  # noqa: BLE001
+        gaps["event_study"] = f"failed: {exc}"
     data_run.step_grades(conn, cfg, gaps)
     step_pages(conn, cfg, gaps)
     step_portfolio(conn, cfg, kite, gaps)
@@ -441,6 +447,22 @@ def cmd_backfill(cfg: Config, args) -> int:
     print("4/4 grades")
     data_run.step_grades(conn, cfg, gaps)
     _print_gaps(gaps)
+    return 0
+
+
+def cmd_study(cfg: Config, args) -> int:
+    """Event study over every stored filing: measure new ones, then write reports/event_study.md."""
+    from .quant import events as ev
+
+    conn = db.connect(cfg.db_path)
+    st = ev.compute(conn)
+    print(f"event study: measured {st['filings']} filings across {st['stocks']} stocks")
+    md = ev.to_markdown(ev.summary(conn, args.since), ev.results_by_growth(conn, args.since), args.since)
+    out = cfg.reports_dir / "event_study.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(md, encoding="utf-8")
+    print(md)
+    print(f"written to {out}")
     return 0
 
 
@@ -668,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
     bf = sub.add_parser("backfill", help="one-off: whole-market price history, results history for the liquid 500, grades")
     bf.add_argument("--prices-only", action="store_true")
     bf.add_argument("--skip-results", action="store_true", help="prices, actions and grades only")
+    stp = sub.add_parser("study", help="event study: price reaction to every kind of filing (writes reports/event_study.md)")
+    stp.add_argument("--since", help="only events from this date (YYYY-MM-DD)")
     gp = sub.add_parser("grades", help="factor grades for the universe (--backtest to test them on past months)")
     gp.add_argument("--backtest", action="store_true")
     gp.add_argument("--start", help="backtest start, YYYY-MM-DD (default 3 years ago)")
@@ -685,7 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
-        "grades": cmd_grades, "backfill": cmd_backfill,
+        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

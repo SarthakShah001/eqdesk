@@ -141,6 +141,9 @@ class Site:
             if path == "/brief":
                 t, b = self.brief()
                 return 200, views.page(conn, t, b, "Brief")
+            if path == "/research":
+                t, b = self.research()
+                return 200, views.page(conn, t, b, "Research")
             if path == "/portfolio":
                 t, b, ch = views.portfolio(conn, self.cfg)
                 return 200, views.page(conn, t, b, "Portfolio", ch)
@@ -203,6 +206,20 @@ class Site:
             return "Brief", head + card('<div class="md">' + render_md(p.read_text(encoding="utf-8")) + "</div>")
         return "Brief", ("<h1>No brief yet</h1>" + card("<p>Log in to Kite and run a sync to write the first one.</p>"
                                                          + self._actions()))
+
+    def research(self) -> tuple[str, str]:
+        """The statistical reports the CLI writes: grades backtest and event study."""
+        parts = []
+        for name, cmd in (("event_study.md", "eqdesk study"), ("grades_backtest.md", "eqdesk grades --backtest")):
+            p = self.cfg.reports_dir / name
+            if p.exists():
+                when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%d %b %Y %H:%M")
+                parts.append(card('<div class="md">' + render_md(p.read_text(encoding="utf-8")) + "</div>"
+                                  f'<p class="tiny">Written by <code>{cmd}</code>, {when}.</p>'))
+            else:
+                parts.append(card(f'<p class="empty">Not run yet: <code>{cmd}</code> writes it.</p>',
+                                  name.replace("_", " ").replace(".md", "").capitalize()))
+        return "Research", '<div class="grid">' + "".join(parts) + "</div>"
 
     def status(self, conn) -> tuple[str, str]:
         s = kite_src.load_session(self.cfg)

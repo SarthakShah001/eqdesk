@@ -83,6 +83,9 @@ Updated 15 Dec 2026.
 | Results calendar with board-meeting dates | BSE filings | Built | 1 |
 | Implied move before results (options) | Kite | Built | 1 |
 | Price reaction after past results | Kite | Built | 2 |
+| Event study: abnormal return and volume around every kind of filing, whole market, with monthly-clustered t-stats | Kite, BSE filings | Built: runs after the announcements backfill | 6 |
+| Post-results drift by profit growth (does the price keep moving after strong or weak quarters?) | Kite, BSE results, BSE filings | Built | 6 |
+| Research page: backtest and event-study reports in the app | own reports | Built | 6 |
 | Earnings trend (acceleration, consecutive growth) | BSE results | Built | 6 |
 | Results vs last year and last quarter on the day | BSE results | Partial: next-day sync, not live | 1 |
 | Analyst consensus estimates, revisions, surprises | none free | Paid | — |
@@ -96,7 +99,7 @@ Updated 15 Dec 2026.
 | Overall grade (weighted composite) | own grades | Built | 6 |
 | Sector-relative ranking; banks graded as their own group | own grades | Built | 6 |
 | Point-in-time inputs (filing dates, never look-ahead) | own store | Built | 6 |
-| Backtest: quintile returns, spread, hit rate, information coefficient | own grades | Built: run after backfill | 6 |
+| Backtest: quintile returns, spread, hit rate, information coefficient | own grades | Built: first live run 16 Dec 2026 (overall grade IC t 2.2 over 35 months) | 6 |
 | Grade history per stock and grade-change list | own grades | Partial: stored daily, no page yet | 6 |
 | Quality measures in the profitability grade (ROCE, debt/equity, cash conversion; FCF yield in valuation) | BSE XBRL | Built | 6 |
 | Financial-health / bankruptcy risk score (Altman-style, interest cover) | BSE XBRL | Next | 6 |
