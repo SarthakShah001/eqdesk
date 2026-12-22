@@ -39,8 +39,11 @@ def test_stale_run_logs_no_calls(conn, cfg, market):
 
 
 def test_schedule_files_and_notify(cfg):
-    p = plistlib.loads(schedule.plist(cfg, "outlook-evening", ["outlook", "--evening", "--notify"], [1, 2, 3, 4, 5], 18, 15))
-    assert p["Label"] == "com.eqdesk.outlook-evening" and p["ProgramArguments"][1:] == ["outlook", "--evening", "--notify"]
+    p = plistlib.loads(schedule.plist(cfg, "outlook-premarket", ["outlook", "--premarket", "--notify"], [1, 2, 3, 4, 5], 18, 15))
+    assert p["Label"] == "com.eqdesk.outlook-premarket" and p["ProgramArguments"][1:] == ["outlook", "--premarket", "--notify"]
+    ev = plistlib.loads(schedule.plist(cfg, "outlook-evening", ["daily+", "outlook", "--evening", "--notify"], [1], 18, 15))
+    assert ev["ProgramArguments"][:2] == ["/bin/sh", "-c"] and " daily; " in ev["ProgramArguments"][2]
+    assert ev["ProgramArguments"][2].endswith("outlook --evening --notify")
     assert p["StartCalendarInterval"][0] == {"Weekday": 1, "Hour": 18, "Minute": 15} and len(p["StartCalendarInterval"]) == 5
     assert p["EnvironmentVariables"]["EQDESK_ROOT"] == str(cfg.root)
     assert "outlook-premarket" in schedule.show(cfg)

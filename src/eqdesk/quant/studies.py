@@ -159,9 +159,11 @@ def breadth_by_date(conn, symbols: list[str], start: str = "2010-06-01") -> dict
     """Share of `symbols` above their 50-day average, per trading date (needs 100 stocks with data that day)."""
     up: dict[str, int] = defaultdict(int)
     tot: dict[str, int] = defaultdict(int)
+    from ..datalayer import adjust
+
     for s in symbols:
-        rows = conn.execute("SELECT date, close FROM prices_daily WHERE symbol=? AND date>=? ORDER BY date",
-                            (s, start)).fetchall()
+        # split-adjusted, so a split or bonus never reads as a fall below the 50-day average
+        rows = [r for r in adjust.clean_history(adjust.adjusted_closes(conn, s)) if r[0] >= start]
         run = 0.0
         closes = [r[1] for r in rows]
         for i, (d, c) in enumerate(rows):

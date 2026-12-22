@@ -205,8 +205,8 @@ def breadth_block(conn, symbols: list[str]) -> dict:
     adv = dec = hi = lo = 0
     last_date = None
     for s in symbols:
-        rows = conn.execute("SELECT date, close FROM prices_daily WHERE symbol=? ORDER BY date DESC LIMIT 275", (s,)
-                            ).fetchall()[::-1]
+        # split-adjusted: a split or bonus must not look like a collapse below the averages or a 52-week low
+        rows = adjust.clean_history(adjust.adjusted_closes(conn, s))[-275:]
         if len(rows) < 230:
             continue
         c = [r[1] for r in rows]
@@ -366,6 +366,9 @@ def options_block(conn, cfg: Config, kite, now: datetime, n_expiries: int = 3) -
             "SELECT DISTINCT expiry FROM instruments WHERE exchange='NFO' AND name=? AND instrument_type='CE' "
             "AND expiry >= ? ORDER BY expiry LIMIT ?", (name, today, n_expiries))]
         plan.append((name, exps))
+    import time as _time
+
+    _time.sleep(1.0)                      # Kite allows one quote request a second
     try:
         spots = kite.quote(list(keys))
     except Exception as exc:  # noqa: BLE001
@@ -381,6 +384,7 @@ def options_block(conn, cfg: Config, kite, now: datetime, n_expiries: int = 3) -
                 legs.append((name, e, spot, *pair))
     if not legs:
         return {}
+    _time.sleep(1.0)
     try:
         q = kite.quote([f"NFO:{x}" for leg in legs for x in leg[4:6]])
     except Exception as exc:  # noqa: BLE001

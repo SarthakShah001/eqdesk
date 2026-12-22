@@ -20,8 +20,9 @@ from .config import Config
 
 LABEL = "com.eqdesk.{}"
 JOBS = {
-    # name: (arguments after `eqdesk`, weekdays (1=Mon), hour, minute)
-    "outlook-evening": (["outlook", "--evening", "--notify"], [1, 2, 3, 4, 5], 18, 15),
+    # name: (arguments after `eqdesk`, weekdays (1=Mon), hour, minute). "daily+" runs `eqdesk daily` first
+    # (prices, results, filings, grades, the brief), then the rest.
+    "outlook-evening": (["daily+", "outlook", "--evening", "--notify"], [1, 2, 3, 4, 5], 18, 15),
     "outlook-premarket": (["outlook", "--premarket", "--notify"], [1, 2, 3, 4, 5], 8, 40),
     "research": (["research"], [6], 10, 0),
 }
@@ -31,11 +32,21 @@ def _eqdesk_bin() -> str:
     return str(Path(sys.executable).with_name("eqdesk"))
 
 
+def _program(args: list[str]) -> list[str]:
+    """`daily+` chains `eqdesk daily` before the job (it runs even if daily reports gaps)."""
+    if args and args[0] == "daily+":
+        import shlex
+
+        b = shlex.quote(_eqdesk_bin())
+        return ["/bin/sh", "-c", f"{b} daily; {b} " + " ".join(shlex.quote(a) for a in args[1:])]
+    return [_eqdesk_bin(), *args]
+
+
 def plist(cfg: Config, name: str, args: list[str], weekdays: list[int], hour: int, minute: int) -> bytes:
     logs = cfg.data_dir / "logs"
     return plistlib.dumps({
         "Label": LABEL.format(name),
-        "ProgramArguments": [_eqdesk_bin(), *args],
+        "ProgramArguments": _program(args),
         "WorkingDirectory": str(cfg.root),
         "EnvironmentVariables": {"EQDESK_ROOT": str(cfg.root), "PYTHONUNBUFFERED": "1"},
         "StartCalendarInterval": [{"Weekday": d, "Hour": hour, "Minute": minute} for d in weekdays],
@@ -55,13 +66,14 @@ def show(cfg: Config) -> str:
     for name, (args, wd, h, m) in JOBS.items():
         when = ",".join(days[d] for d in wd)
         state = "installed" if _agent_path(name).exists() else "not installed"
-        lines.append(f"{name:<18} {when:<20} {h:02d}:{m:02d}  eqdesk {' '.join(args)}  ({state})")
+        cmd = ("eqdesk daily; eqdesk " + " ".join(args[1:])) if args[0] == "daily+" else "eqdesk " + " ".join(args)
+        lines.append(f"{name:<18} {when:<20} {h:02d}:{m:02d}  {cmd}  ({state})")
     if sys.platform != "darwin":
         lines.append("\nNot macOS: add these to your crontab instead (crontab -e):")
         for name, (args, wd, h, m) in JOBS.items():
             cron_days = ",".join(str(d % 7) for d in wd)
-            lines.append(f"{m} {h} * * {cron_days} cd {cfg.root} && {_eqdesk_bin()} {' '.join(args)} "
-                         f">> {cfg.data_dir}/logs/{name}.log 2>&1")
+            prog = " ".join(_program(args)) if args[0] != "daily+" else f"{_eqdesk_bin()} daily; {_eqdesk_bin()} " + " ".join(args[1:])
+            lines.append(f"{m} {h} * * {cron_days} cd {cfg.root} && {prog} >> {cfg.data_dir}/logs/{name}.log 2>&1")
     return "\n".join(lines)
 
 
