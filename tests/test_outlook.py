@@ -206,3 +206,39 @@ def test_news_block_drops_junk_and_repeats(conn, cfg):
                      (i, "News: Indian market", t, "https://e.x/" + i, "2026-12-22T15:00:00+05:30", None, now.isoformat()))
     nb = ost.news_block(conn, cfg, now)
     assert [x["title"] for x in nb["market"]] == ["Sensex falls 446 points as oil rises"]
+
+
+def test_options_block_straddles_and_history(conn, cfg):
+    from conftest import FakeKite
+    from eqdesk.sources import kite as kite_src
+
+    today = datetime(2026, 12, 22, 19, 0, tzinfo=IST)
+    kite = FakeKite(today.date())
+    kite_src.sync_instruments(conn, kite, ("NSE", "NFO"))
+    ob = ost.options_block(conn, cfg, kite, today)
+    rows = {(r["underlying"], r["expiry"]): r for r in ob["rows"]}
+    assert rows and all(r["straddle"] > 0 and r["iv"] > 0 for r in rows.values())
+    r = next(iter(rows.values()))
+    assert abs(r["move_pts"] - r["straddle"] / 0.8) < 1e-9 and r["iv_pctile"] is None      # no history yet
+    n = conn.execute("SELECT COUNT(*) FROM option_snapshots").fetchone()[0]
+    assert n == len(rows)
+    md = report.render({"session": "2026-12-23", "kind": "evening", "run_at": today.isoformat(), "options": ob,
+                        "expect": {"range": {"pct": 1.0, "points": 250}}, "india": {"ivix": 14}})
+    assert "## Index options" in md and "history building" in md and "Options price a 1-sd Nifty move" in md
+    assert ost.options_block(conn, cfg, None, today) == {}
+
+
+def test_straddle_calls_scored_at_expiry(conn):
+    conn.execute("INSERT INTO outlook_runs (id, run_at, session, kind, state) VALUES (1,'2026-12-22T19:00','2026-12-23','evening','{}')")
+    st = {"session": "2026-12-23", "expect": {}, "options": {"rows": [
+        {"underlying": "NIFTY", "expiry": "2026-12-29", "spot": 25000.0, "move_pts": 300.0, "iv": 14.0}]}}
+    calls.record(conn, 1, st)
+    prices.store_candles(conn, "NIFTY 50", [{"date": "2026-12-28", "close": 25100.0},
+                                            {"date": "2026-12-29", "open": 25100.0, "high": 25300, "low": 25000,
+                                             "close": 25210.0}])
+    calls.score(conn)
+    card = calls.scorecard(conn)
+    assert card["straddle"]["n"] == 1 and card["straddle"]["inside"] == 100.0
+    assert abs(card["straddle"]["ratio"] - 0.7) < 1e-9
+    assert "Option-implied 1-sd moves" in report.render({"session": "2026-12-23", "kind": "evening",
+                                                          "run_at": "2026-12-22T19:00"}, card)

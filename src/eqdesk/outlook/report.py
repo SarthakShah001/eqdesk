@@ -96,6 +96,10 @@ def the_call(state: dict) -> list[str]:
         if r.get("move_p80") is not None:
             s += (f" After similar VIX readings the median close-to-close move was {f(r['move_median'], 2, False)} and "
                   f"80% of days moved less than {f(r['move_p80'], 2, False)}.")
+        near = next((x for x in (state.get("options") or {}).get("rows", []) if x["underlying"] == "NIFTY"), None)
+        if near:
+            s += (f" Options price a 1-sd Nifty move of ±{near['move_pts']:,.0f} points ({near['move_pct']:.2f}%) to the "
+                  f"{near['expiry']} expiry.")
         if r.get("implied_vol"):
             s += (f" Since 2015 India VIX has averaged {r['implied_vol']:.1f}% against realised volatility of "
                   f"{r['realised_vol']:.1f}%: implied has carried a premium of about {r['premium_pts']:.1f} points. "
@@ -202,9 +206,25 @@ def render(state: dict, card: dict | None = None, narrative: list[str] | None = 
                         if po.get("straddle") else "") + ". Positioning only: no published evidence these predict.")
         L.append("")
 
+    # options
+    op = state.get("options", {})
+    if op.get("rows"):
+        L += ["## Index options", "", "| Index | Expiry | Days | ATM strike | Straddle | Implied 1-sd move to expiry | Implied vol | "
+              "Vol percentile |", "|---|---|---:|---:|---:|---:|---:|---:|"]
+        for r in op["rows"]:
+            pct_txt = (ordinal(r["iv_pctile"]) if r.get("iv_pctile") is not None
+                       else f"history building ({r.get('iv_history', 0)} runs)")
+            L.append(f"| {r['underlying']} | {r['expiry']} | {r['dte']:.1f} | {r['strike']:,.0f} | {r['straddle']:,.1f} | "
+                     f"±{r['move_pts']:,.0f} ({r['move_pct']:.2f}%) | {f(r['iv'], 1, False)} | {pct_txt} |")
+        L += ["", "Approximate: an ATM straddle ≈ 0.8 × σ√T × spot (no rates or skew). Compare the near expiry's implied vol "
+              "with India VIX (30-day) for the term structure; the scorecard will compare these implied moves with what "
+              "happened.", ""]
+    elif op.get("error"):
+        L += ["## Index options", "", f"Option quotes failed: {op['error']}", ""]
+
     # India
     ind = state.get("india", {})
-    if ind:
+    if ind.get("close") is not None:
         lv = ind.get("levels", {})
         L += ["## India", "",
               f"- **Nifty 50** {ind['close']:,.0f} ({ind['date']}): {f(ind['d1'], 2)} on the day, {f(ind['d5'])} over 5 sessions, "
@@ -302,6 +322,10 @@ def render(state: dict, card: dict | None = None, narrative: list[str] | None = 
             L.append(f"- Range: average miss {r['mae']:.2f}% ({'too wide' if r['bias'] < 0 else 'too narrow'} by {abs(r['bias']):.2f} on average).")
         if card.get("band"):
             L.append(f"- 80% move band: held on {card['band']['inside']:.0f}% of {card['band']['n']} sessions.")
+        if card.get("straddle"):
+            sd = card["straddle"]
+            L.append(f"- Option-implied 1-sd moves to expiry: the index stayed inside on {sd['inside']:.0f}% of {sd['n']} "
+                     f"expiries (68% if fairly priced); the median actual move was {sd['ratio']:.2f}× the implied one.")
         if card.get("setups"):
             s = card["setups"]
             L.append(f"- Setup picks: {f(s['avg5'], 2, True, ' pts')} vs the Nifty 500 after 5 sessions ({s['n5']} picks, "

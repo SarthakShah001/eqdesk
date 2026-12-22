@@ -27,6 +27,9 @@ def record(conn: sqlite3.Connection, run_id: int, state: dict, per_setup: int = 
         calls.append(("range", {"pct": ex["range"]["pct"]}))
         if ex["range"].get("move_p80") is not None:
             calls.append(("band", {"p80": ex["range"]["move_p80"]}))
+    for r in (state.get("options") or {}).get("rows", []):
+        calls.append((f"straddle:{r['underlying']}:{r['expiry']}", {"spot": r["spot"], "move_pts": r["move_pts"],
+                                                                   "expiry": r["expiry"], "iv": r["iv"]}))
     for st in state.get("setups", {}).get("setups", []):
         if st.get("validated"):
             for s in st["stocks"][:per_setup]:
@@ -78,6 +81,15 @@ def score(conn: sqlite3.Connection) -> int:
             else:
                 mv = abs(bar["close"] / pc - 1) * 100
                 actual = {"move": mv, "inside": mv <= pred["p80"]}
+            done = True
+        elif call.startswith("straddle:"):
+            _, und, exp = call.split(":", 2)
+            sym = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}.get(und, und)
+            bar = _bar(conn, sym, exp)
+            if not bar:
+                continue
+            mv = abs(bar["close"] - pred["spot"])
+            actual = {"move_pts": mv, "inside": mv <= pred["move_pts"], "ratio": mv / pred["move_pts"]}
             done = True
         elif call.startswith("setup:"):
             _, sym, _ = call.split(":", 2)
@@ -134,7 +146,16 @@ def scorecard(conn: sqlite3.Connection, last_n_sessions: int = 60) -> dict:
     if x5:
         out["setups"] = {"n5": len(x5), "avg5": statistics.mean(x5), "beat5": sum(1 for v in x5 if v > 0) / len(x5) * 100,
                          "n20": len(x20), "avg20": statistics.mean(x20) if x20 else None}
+    # one straddle call per underlying and expiry: the earliest run (the longest horizon priced)
+    first: dict[str, dict] = {}
+    for r in sorted(keep, key=lambda r: r["run_id"]):
+        if r["call"].startswith("straddle:") and r["call"] not in first:
+            first[r["call"]] = json.loads(r["actual"])
+    if first:
+        v = list(first.values())
+        out["straddle"] = {"n": len(v), "inside": sum(1 for a in v if a["inside"]) / len(v) * 100,
+                           "ratio": statistics.median(a["ratio"] for a in v)}
     for (s, c), r in sorted(best.items()):
-        if s == sessions[0]:
+        if s == sessions[0] and not c.startswith("straddle:"):
             out["last"].append({"call": c, "predicted": json.loads(r["predicted"]), "actual": json.loads(r["actual"])})
     return out

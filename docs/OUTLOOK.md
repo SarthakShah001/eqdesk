@@ -92,6 +92,14 @@ Commands: `eqdesk research` (weekly), `eqdesk outlook [--evening|--premarket]
 [--gift LEVEL] [--no-sync] [--ai]`. Reports go to `reports/outlook/`; the Outlook
 page in the app shows the latest.
 
+## Index options (with a Kite login)
+
+Each run prices the ATM straddle on the nearest three Nifty and Bank Nifty expiries: the market's 1-sd move
+to each expiry (straddle / 0.8) and an approximate implied vol (straddle / spot / (0.8 √T)). Every run is
+stored (`option_snapshots`), so a percentile for today's implied vol appears after 20 runs, and the
+scorecard checks each expiry's implied move against what happened: the honest test of whether options
+are rich (inside about 68% of the time if fairly priced).
+
 ## Daily routine
 
 1. Evening, after the close: `eqdesk login` (once a day), then `eqdesk outlook`.

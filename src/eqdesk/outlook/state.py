@@ -348,6 +348,66 @@ def positioning_block(conn, kite, spot: float | None, now: datetime) -> dict:
     return out
 
 
+def options_block(conn, cfg: Config, kite, now: datetime, n_expiries: int = 3) -> dict:
+    """ATM straddles on the nearest expiries of each index: the market's own expected move and implied vol.
+
+    An ATM straddle is worth about 0.8 × σ√T × spot, so the 1-sd move to expiry ≈ straddle / 0.8 and
+    σ ≈ straddle / spot / (0.8 √T). Approximate (no rates, no skew), but it is what the options cost.
+    Each run is stored, so the history builds a percentile for today's implied vol."""
+    if kite is None:
+        return {}
+    from ..desk import implied_move as im
+
+    unders = cfg.get("implied_move.index_underlyings", {}) or {}
+    today = now.date().isoformat()
+    plan, keys = [], set(unders.values())
+    for name in unders:
+        exps = [r[0] for r in conn.execute(
+            "SELECT DISTINCT expiry FROM instruments WHERE exchange='NFO' AND name=? AND instrument_type='CE' "
+            "AND expiry >= ? ORDER BY expiry LIMIT ?", (name, today, n_expiries))]
+        plan.append((name, exps))
+    try:
+        spots = kite.quote(list(keys))
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    legs = []
+    for name, exps in plan:
+        spot = (spots.get(unders[name]) or {}).get("last_price")
+        if not spot:
+            continue
+        for e in exps:
+            pair = im.atm_pair(conn, "NFO", name, e, spot)
+            if pair:
+                legs.append((name, e, spot, *pair))
+    if not legs:
+        return {}
+    try:
+        q = kite.quote([f"NFO:{x}" for leg in legs for x in leg[4:6]])
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    rows, taken = [], now.isoformat()
+    for name, e, spot, strike, ce, pe in legs:
+        cp, _ = im.option_price(q.get(f"NFO:{ce}", {}))
+        pp, _ = im.option_price(q.get(f"NFO:{pe}", {}))
+        if not cp or not pp:
+            continue
+        dte = im.days_to_expiry(e, now)
+        st = cp + pp
+        iv = st / spot / (0.8 * math.sqrt(dte / 365)) * 100 if dte > 0.05 else None
+        rows.append({"underlying": name, "expiry": e, "spot": spot, "strike": strike, "call": cp, "put": pp,
+                     "straddle": st, "dte": dte, "iv": iv, "move_pts": st / 0.8, "move_pct": st / 0.8 / spot * 100})
+        conn.execute("INSERT OR REPLACE INTO option_snapshots VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (taken, name, e, spot, strike, cp, pp, st, dte, iv))
+    conn.commit()
+    for r in rows:
+        hist = [x[0] for x in conn.execute(
+            "SELECT iv FROM option_snapshots WHERE underlying=? AND iv IS NOT NULL AND dte BETWEEN ? AND ? AND taken_at < ?",
+            (r["underlying"], max(r["dte"] - 5, 0), r["dte"] + 5, taken))]
+        r["iv_history"] = len(hist)
+        r["iv_pctile"] = _pct_rank(hist, r["iv"]) if r["iv"] is not None and len(hist) >= 20 else None
+    return {"rows": rows}
+
+
 def regime_block(conn, india: dict, breadth: dict, research: dict) -> list[dict]:
     """Today's state on each dimension, with what followed the same state in our history."""
     rg = research.get("regimes", {})
@@ -497,6 +557,7 @@ def build(conn: sqlite3.Connection, cfg: Config, now: datetime | None = None, ki
     state["events"] = events_block(conn, cfg, session, now, holidays)
     state["news"] = news_block(conn, cfg, now)
     state["positioning"] = positioning_block(conn, kite, state["india"].get("close"), now)
+    state["options"] = options_block(conn, cfg, kite, now)
     state["regime"] = regime_block(conn, state["india"], state["breadth"], research)
     state["setups"] = setups_block(conn, research, symbols, fno, grades, now,
                                    min_price=float(cfg.get("outlook.min_price", 50)),
