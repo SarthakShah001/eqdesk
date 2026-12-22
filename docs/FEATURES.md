@@ -87,7 +87,10 @@ Updated 15 Dec 2026.
 | Post-results drift by profit growth (does the price keep moving after strong or weak quarters?) | Kite, BSE results, BSE filings | Built | 6 |
 | Research page: backtest and event-study reports in the app | own reports | Built | 6 |
 | Daily top-down outlook: global, macro, flows, events, India state, regime evidence, validated setups, expected open and range | Cboe, US Treasury, NSDL, world calendar, Kite, BSE, own research | Built: first live run pending | 7 |
-| Outlook scorecard: each run's calls scored against what happened | own store | Built | 7 |
+| Outlook scorecard: each run's calls scored against what happened (gap, range, move band, setups, option-implied moves) | own store | Built | 7 |
+| Index options view: ATM straddles by expiry, implied move and vol, history percentile | Kite | Built: first live run pending | 7 |
+| Scheduled evening and pre-market runs with notifications | launchd | Built: install with `eqdesk schedule install` | 7 |
+| NSE holiday and official macro calendars (RBI, MoSPI, FOMC) | committed from official schedules | Built: refresh yearly | 1 |
 | Research behind the outlook (gap model, gaps after the open, VIX range, calendar, regimes, setups vs a survivorship baseline) | own store | Built | 6 |
 | Earnings trend (acceleration, consecutive growth) | BSE results | Built | 6 |
 | Results vs last year and last quarter on the day | BSE results | Partial: next-day sync, not live | 1 |

@@ -18,6 +18,23 @@ market:
              2027-05-17, 2027-06-16, 2027-10-29]
 
 calendar:
+  # Committed macro calendar from official schedules (RBI press release 2025-26/2306; MoSPI Advance
+  # Release Calendar 2026-27, Nov 2026 update; Federal Reserve FOMC calendar, revised 12 Nov 2026).
+  # Times in IST. Your own config/macro_events.yaml adds to these. Refresh each year.
+  events:
+    - {date: 2026-12-28, time: "16:00", kind: iip_in, title: "India industrial production (IIP)"}
+    - {date: 2027-01-07, time: "16:00", kind: gdp_in, title: "India GDP: first advance estimates, FY27"}
+    - {date: 2027-01-28, time: "00:30", kind: fomc, title: "FOMC decision (27 Jan, US time)"}
+    - {date: 2027-01-28, time: "16:00", kind: iip_in, title: "India industrial production (IIP)"}
+    - {date: 2027-02-01, time: "11:00", kind: budget, title: "Union Budget (date by convention)", estimated: true}
+    - {date: 2027-02-05, time: "10:00", kind: rbi_policy, title: "RBI policy decision"}
+    - {date: 2027-02-26, time: "16:00", kind: gdp_in, title: "India Q3 GDP and second advance estimates"}
+    - {date: 2027-03-17, time: "23:30", kind: fomc, title: "FOMC decision"}
+    - {date: 2027-04-28, time: "23:30", kind: fomc, title: "FOMC decision"}
+    - {date: 2027-06-09, time: "23:30", kind: fomc, title: "FOMC decision"}
+    - {date: 2027-07-28, time: "23:30", kind: fomc, title: "FOMC decision"}
+    - {date: 2027-09-15, time: "23:30", kind: fomc, title: "FOMC decision"}
+    - {date: 2027-11-18, time: "00:30", kind: fomc, title: "FOMC decision (17 Nov, US time)"}
   lookahead_days: 30        # how far ahead to pull results dates, ex-dates, expiries
   brief_days: 7             # how many days of events the brief shows
   # India CPI: MoSPI has released on the 12th at 4 PM. These dates are generated

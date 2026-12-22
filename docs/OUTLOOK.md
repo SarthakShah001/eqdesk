@@ -30,7 +30,7 @@ An optional AI write-up turns the numbers into a short view, off by default.
 | Pre-holiday sessions | +0.12% avg, up 59% (others +0.04%, 53%) | Calendar flag |
 | Stress states are followed by *better* returns, with more risk | VIX ≥ 25: next 20 days up 78%; breadth < 25%: up 69% | Regime table |
 | US 10-year up > 25 bp in 20 sessions | next 20 days up 44%, avg −0.36% (baseline 61%, +0.90%) | The one bearish macro signal found |
-| Stock setups vs a survivorship baseline (liquid 500, 2016+) | dip of 8% in an uptrend: +1.2 pts over 20 sessions; 52-week high on volume: +0.9; "held up in a down week": no edge | Setup list |
+| Stock setups vs a survivorship baseline (liquid 500, 2016+), after a 0.4% round trip, tradable stocks only, same-open benchmark | dip of 8% in an uptrend: +1.17 pts over 20 sessions, holdout 2024+ +1.03; 52-week high on volume: +0.92, holdout +1.30; near the high +0.57, holdout +0.59; strong-uptrend pullback +0.67, holdout +0.29; "held up in a down week": no edge. Caveat: the rules were chosen after seeing 2016-2026 data, so the holdout is not blind; survivorship remains. | Setup list |
 
 Literature agrees: FII flows mostly follow returns (feedback trading) rather
 than lead them; PCR and max pain have no published predictive record; trend
@@ -101,6 +101,11 @@ scorecard checks each expiry's implied move against what happened: the honest te
 are rich (inside about 68% of the time if fairly priced).
 
 ## Daily routine
+
+`eqdesk schedule install` (macOS) runs it for you: at 18:15 on weekdays `eqdesk daily` then the
+evening outlook, at 8:40 the pre-market outlook, on Saturdays the research; each outlook ends with a
+notification showing the call, or a reminder to log in to Kite. You still log in once a day (Kite's
+TOTP can't be automated); a run on stale prices writes the brief but logs no calls. By hand:
 
 1. Evening, after the close: `eqdesk login` (once a day), then `eqdesk outlook`.
    It syncs prices, global series, flows, the calendar and headlines, scores

@@ -64,3 +64,14 @@ def test_schedule_files_and_notify(cfg):
     finally:
         sys.platform = real
     assert calls[0][0] == "osascript" and calls[0][-1] == 'Gap "+0.2%"; ok'      # text passed as an argument
+
+
+def test_committed_macro_calendar(cfg):
+    from eqdesk.sources import macro as macro_src
+
+    c = load_config(cfg.root)
+    evs = macro_src.configured_events(c.macro_events)
+    kinds = {e["kind"] for e in evs}
+    assert {"rbi_policy", "fomc", "gdp_in", "budget"} <= kinds
+    budget = next(e for e in evs if e["kind"] == "budget")
+    assert budget["estimated"] == 1 and budget["event_time"] == "11:00"

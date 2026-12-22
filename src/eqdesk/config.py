@@ -143,7 +143,8 @@ def load_config(root: Path | None = None) -> Config:
         settings=settings,
         secrets=Secrets.from_env(),
         watchlist=watchlist,
-        macro_events=list(macro.get("events") or []),
+        # committed official calendar (settings calendar.events) plus your own macro_events.yaml
+        macro_events=list((settings.get("calendar") or {}).get("events") or []) + list(macro.get("events") or []),
         # committed exchange calendar (settings market.holidays) plus any you add in macro_events.yaml
         market_holidays=sorted({str(d) for d in ((settings.get("market") or {}).get("holidays") or [])}
                                | {str(d) for d in (macro.get("market_holidays") or [])}),

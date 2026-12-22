@@ -31,7 +31,7 @@ def configured_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "title": str(e.get("title") or kind),
             "detail": e.get("detail"),
             "source": "macro_events.yaml",
-            "estimated": 0,
+            "estimated": 1 if e.get("estimated") else 0,
         })
     return out
 
