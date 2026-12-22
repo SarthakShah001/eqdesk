@@ -20,7 +20,7 @@ ICONS = {
     "search": '<circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2"/>',
 }
 
-NAV = [("Dashboard", "/", "dash"), ("Portfolio", "/portfolio", "port"), ("Screener", "/screener", "screen"),
+NAV = [("Dashboard", "/", "dash"), ("Outlook", "/outlook", "brief"), ("Portfolio", "/portfolio", "port"), ("Screener", "/screener", "screen"),
        ("Grades", "/grades", "grades"), ("Events", "/events", "events"), ("Stocks", "/stocks", "list"),
        ("Research", "/research", "grades"), ("Brief", "/brief", "brief"), ("Status", "/status", "status")]
 

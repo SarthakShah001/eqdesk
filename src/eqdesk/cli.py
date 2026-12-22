@@ -454,6 +454,30 @@ def cmd_backfill(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_outlook(cfg: Config, args) -> int:
+    """The top-down brief: sync the fast sources (and prices with Kite), score past calls, write the outlook."""
+    from .outlook import run as outlook_run
+
+    conn = db.connect(cfg.db_path)
+    gaps: dict[str, str] = {}
+    kite = None
+    if not args.no_sync:
+        kite, why = _kite_or_reason(cfg)
+        if why:
+            gaps["kite"] = why + " (prices and the option chain are as last stored)"
+        else:
+            step_universe(conn, cfg, kite, gaps)
+            data_run.step_prices(conn, cfg, kite, gaps)
+            data_run.step_adjust(conn, cfg, gaps)
+            step_futures(conn, cfg, kite, gaps)
+    kind = "evening" if args.evening else "premarket" if args.premarket else None
+    path, st, md = outlook_run.run(conn, cfg, kind=kind, gift=args.gift, sync=not args.no_sync, kite=kite,
+                                   symbols_for_news=market_symbols(conn), narrative=args.ai, gaps=gaps)
+    print(md)
+    print(f"written to {path}")
+    return 0
+
+
 def cmd_research(cfg: Config, args) -> int:
     """Recompute the outlook's studies from the store; write reports/research.md."""
     from .quant import studies
@@ -713,6 +737,12 @@ def main(argv: list[str] | None = None) -> int:
     bf = sub.add_parser("backfill", help="one-off: whole-market price history, results history for the liquid 500, grades")
     bf.add_argument("--prices-only", action="store_true")
     bf.add_argument("--skip-results", action="store_true", help="prices, actions and grades only")
+    op = sub.add_parser("outlook", help="the top-down brief for the next session (writes reports/outlook/)")
+    op.add_argument("--evening", action="store_true", help="write for the next session (default after 9:15)")
+    op.add_argument("--premarket", action="store_true", help="write for today's session (default before 9:15)")
+    op.add_argument("--gift", type=float, help="GIFT Nifty level, if you have it: replaces the model's expected open")
+    op.add_argument("--no-sync", action="store_true", help="use stored data only")
+    op.add_argument("--ai", action="store_true", help="add the AI write-up (needs llm.enabled; costs money)")
     rp = sub.add_parser("research", help="recompute the outlook's studies on our history (writes reports/research.md)")
     rp.add_argument("--quick", action="store_true", help="skip the stock-setup backtest (the slow part)")
     stp = sub.add_parser("study", help="event study: price reaction to every kind of filing (writes reports/event_study.md)")
@@ -734,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
-        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research,
+        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research, "outlook": cmd_outlook,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

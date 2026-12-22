@@ -141,6 +141,9 @@ class Site:
             if path == "/brief":
                 t, b = self.brief()
                 return 200, views.page(conn, t, b, "Brief")
+            if path == "/outlook":
+                t, b = self.outlook()
+                return 200, views.page(conn, t, b, "Outlook")
             if path == "/research":
                 t, b = self.research()
                 return 200, views.page(conn, t, b, "Research")
@@ -206,6 +209,17 @@ class Site:
             return "Brief", head + card('<div class="md">' + render_md(p.read_text(encoding="utf-8")) + "</div>")
         return "Brief", ("<h1>No brief yet</h1>" + card("<p>Log in to Kite and run a sync to write the first one.</p>"
                                                          + self._actions()))
+
+    def outlook(self) -> tuple[str, str]:
+        p = self.cfg.reports_dir / "outlook" / "latest.md"
+        if p.exists():
+            when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%d %b %H:%M")
+            head = (f'<div class="head mb"><div class="muted">Written by <code>eqdesk outlook</code>, {when}. '
+                    f'Run it in the evening for the next session, and again before 9:15 with GIFT Nifty '
+                    f'(<code>eqdesk outlook --gift 25430</code>).</div></div>')
+            return "Outlook", head + card('<div class="md">' + render_md(p.read_text(encoding="utf-8")) + "</div>")
+        return "Outlook", ("<h1>No outlook yet</h1>" + card(
+            "<p>Run <code>eqdesk research</code> once, then <code>eqdesk outlook</code> each evening and before the open.</p>"))
 
     def research(self) -> tuple[str, str]:
         """The statistical reports the CLI writes: grades backtest and event study."""

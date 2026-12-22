@@ -289,3 +289,11 @@ def no_network_globaldata(monkeypatch):
         return real(url, opener, timeout)
 
     monkeypatch.setattr(globaldata, "get_text", get_text)
+
+
+@pytest.fixture
+def market(conn):
+    """The synthetic market of tests/test_studies.py (research and outlook tests)."""
+    from test_studies import build_market
+
+    return build_market(conn)

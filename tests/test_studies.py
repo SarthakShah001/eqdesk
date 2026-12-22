@@ -22,8 +22,8 @@ def _weekdays(start: date, n: int) -> list[date]:
     return out
 
 
-@pytest.fixture
-def market(conn):
+def build_market(conn):
+    """A synthetic market: Nifty opens 0.3 × the US move away from its close; 110 random-walk stocks."""
     rnd = random.Random(7)
     days = _weekdays(date(2018, 1, 1), 1300)
     # US session on the same calendar days; the Nifty opens 0.3 × the US move away from its last close
