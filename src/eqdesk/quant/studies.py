@@ -246,7 +246,13 @@ def study_gap_behaviour(rows, since: str = "2015-01-01") -> dict:
 
 
 def study_vix_range(bars, ivix: dict[str, float], since: str = "2015-01-01") -> dict:
+    """India VIX against the next day's range and move.
+
+    The share of days inside VIX's one-day 1-sd band says little about pricing: Nifty returns have fat
+    tails, which put more days inside the band even when volatility is priced fairly. The fair comparison
+    is volatility with volatility: realised (from squared daily log returns) against implied (VIX)."""
     x, rng, inside, n = [], [], 0, 0
+    r2, iv2 = [], []
     by: dict[str, list] = defaultdict(list)
     for i in range(1, len(bars)):
         dp, d = bars[i - 1][0], bars[i][0]
@@ -259,10 +265,17 @@ def study_vix_range(bars, ivix: dict[str, float], since: str = "2015-01-01") -> 
         rng.append(hl)
         inside += move <= sd1
         n += 1
+        lr = math.log(bars[i][4] / bars[i - 1][4])
+        r2.append(lr * lr)
+        iv2.append((ivix[dp] / 100) ** 2 / 252)
         by[ivix_state(ivix[dp])].append((hl, move))
     if n < 200:
         return {}
-    out = {"model": {**ols(x, rng), "inside_1sd": inside / n * 100}}
+    m2 = statistics.mean(r2)
+    realised = math.sqrt(m2 * 252) * 100
+    implied = math.sqrt(statistics.mean(iv2) * 252) * 100
+    out = {"model": {**ols(x, rng), "inside_1sd": inside / n * 100, "realised_vol": realised, "implied_vol": implied,
+                     "premium_pts": implied - realised, "kurtosis": statistics.mean(v * v for v in r2) / (m2 * m2)}}
     for k, v in by.items():
         out[k] = {"n": len(v), "range_median": statistics.median(a for a, _ in v),
                   "move_median": statistics.median(b for _, b in v),
@@ -480,8 +493,11 @@ def to_markdown(res: dict, sample: tuple[str, str] | None = None) -> str:
     if vr.get("model"):
         m = vr["model"]
         L += ["## India VIX and the next day's range (2015 on)", "",
-              f"High-low range % = {m['a']:+.2f} + {m['b']:.2f} × VIX/√252 (R² {m['r2']:.2f}). The close stayed within "
-              f"VIX's one-day 1-sd band on {m['inside_1sd']:.0f}% of days (68% if VIX were exact).", "",
+              f"High-low range % = {m['a']:+.2f} + {m['b']:.2f} × VIX/√252 (R² {m['r2']:.2f}). Since 2015 India VIX "
+              f"averaged {m.get('implied_vol', 0):.1f}% against realised volatility of {m.get('realised_vol', 0):.1f}%: a premium "
+              f"of {m.get('premium_pts', 0):.1f} points. The close stayed within VIX's one-day 1-sd band on "
+              f"{m['inside_1sd']:.0f}% of days, but that mostly reflects fat tails (kurtosis {m.get('kurtosis', 0):.0f}; "
+              "3 for a normal curve), not pricing.", "",
               "| India VIX the day before | Days | Median range | Median move | 80% of moves under |", "|---|---:|---:|---:|---:|"]
         for k in STATE_ORDER["ivix"]:
             if k in vr:

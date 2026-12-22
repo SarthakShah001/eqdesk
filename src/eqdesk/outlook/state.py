@@ -429,7 +429,8 @@ def expectations(state: dict, research: dict, gift: float | None) -> dict:
         band = vr.get(studies.ivix_state(india["ivix"]), {})
         out["range"] = {"pct": rng, "points": close * rng / 100, "move_median": band.get("move_median"),
                         "move_p80": band.get("move_p80"), "inside_1sd": m.get("inside_1sd"),
-                        "vix_1sd": india["ivix"] / math.sqrt(252)}
+                        "vix_1sd": india["ivix"] / math.sqrt(252), "implied_vol": m.get("implied_vol"),
+                        "realised_vol": m.get("realised_vol"), "premium_pts": m.get("premium_pts")}
     cal = research.get("calendar", {})
     ev = state.get("events", {})
     if cal:

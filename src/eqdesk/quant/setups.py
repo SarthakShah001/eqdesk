@@ -65,7 +65,7 @@ class Series:
 
 def load(conn: sqlite3.Connection, symbol: str, start: str | None = None) -> Series | None:
     """Split-adjusted closes and opens (the open scaled by the same factor as that day's close), raw volume."""
-    adj = dict(adjust.adjusted_closes(conn, symbol))
+    adj = dict(adjust.clean_history(adjust.adjusted_closes(conn, symbol)))
     q = "SELECT date, open, close, volume FROM prices_daily WHERE symbol=?" + (" AND date>=?" if start else "") + " ORDER BY date"
     rows = conn.execute(q, (symbol, start) if start else (symbol,)).fetchall()
     d, c, o, v = [], [], [], []

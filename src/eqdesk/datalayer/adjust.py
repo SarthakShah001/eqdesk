@@ -98,3 +98,21 @@ def adjusted_closes(conn: sqlite3.Connection, symbol: str, start: date | None = 
                 mult *= a["factor"]
         out.append((d, c * mult))
     return out
+
+
+def clean_history(series: list[tuple[str, float]], max_up: float = 0.8, max_down: float = 0.5
+                  ) -> list[tuple[str, float]]:
+    """Drop everything up to the last impossible one-day move in a split-adjusted series.
+
+    Most Indian stocks have daily price bands of 20% or less, so a one-day rise over 80% or fall over 50%
+    is practically always a data artifact rather than a trade.
+
+    Such jumps are data artifacts (a listing-day or demerger price, a reused symbol, a missed corporate
+    action): 31 of the liquid 500 had one in Dec 2026, e.g. +198,900% in one day. Keeping only the
+    history after the last one loses a little real data in rare cases and removes garbage everywhere else."""
+    cut = 0
+    for i in range(1, len(series)):
+        a, b = series[i - 1][1], series[i][1]
+        if a and b and (b / a - 1 > max_up or 1 - b / a > max_down):
+            cut = i
+    return series[cut:]

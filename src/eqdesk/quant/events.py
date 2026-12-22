@@ -94,7 +94,7 @@ def compute(conn: sqlite3.Connection, refresh_days: int = 100, progress=print) -
     stamp = now.isoformat()
     n = 0
     for k, (sym, rows) in enumerate(sorted(by_sym.items()), 1):
-        ser = adjust.adjusted_closes(conn, sym)
+        ser = adjust.clean_history(adjust.adjusted_closes(conn, sym))
         if len(ser) < 30:
             continue
         dates = [d for d, _ in ser]

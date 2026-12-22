@@ -92,9 +92,10 @@ def the_call(state: dict) -> list[str]:
         if r.get("move_p80") is not None:
             s += (f" After similar VIX readings the median close-to-close move was {f(r['move_median'], 2, False)} and "
                   f"80% of days moved less than {f(r['move_p80'], 2, False)}.")
-        if r.get("inside_1sd"):
-            s += (f" VIX's own one-day band (±{r['vix_1sd']:.2f}%) held on {r['inside_1sd']:.0f}% of days, against 68% if "
-                  "options were fairly priced: index options have tended to be priced rich.")
+        if r.get("implied_vol"):
+            s += (f" Since 2015 India VIX has averaged {r['implied_vol']:.1f}% against realised volatility of "
+                  f"{r['realised_vol']:.1f}%: implied has carried a premium of about {r['premium_pts']:.1f} points. "
+                  "Returns have fat tails, so most days are calmer than VIX implies and a few are far wilder.")
         out.append(s)
     cautions, supports = flags(state)
     if cautions or supports:

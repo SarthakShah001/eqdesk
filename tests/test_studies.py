@@ -70,7 +70,8 @@ def test_run_recovers_the_planted_gap_and_stores(conn, cfg, market):
     assert g["b"] == pytest.approx(0.3, abs=0.03) and g["r2"] > 0.5
     assert res["gap_model"]["out_of_sample"]["years"][-1]["right"] > 80
     assert "flat (within 0.2%)" in res["gap_behaviour"]
-    assert res["vix_range"]["model"]["n"] > 200
+    vm = res["vix_range"]["model"]
+    assert vm["n"] > 200 and vm["implied_vol"] > 0 and vm["realised_vol"] > 0 and vm["kurtosis"] > 0
     assert {"pre_holiday", "Monday"} <= set(res["calendar"])
     rg = res["regimes"]
     assert "baseline" in rg and "trend" in rg and "breadth" in rg and "ust10" in rg and "usvix" in rg
@@ -101,3 +102,13 @@ def test_pre_holiday():
     assert studies.is_pre_holiday(date(2026, 12, 24), date(2026, 12, 28))      # Thu, then Mon: Christmas
     assert not studies.is_pre_holiday(date(2026, 12, 18), date(2026, 12, 21))  # Fri, then Mon: weekend
     assert not studies.is_pre_holiday(date(2026, 12, 22), date(2026, 12, 23))
+
+
+def test_clean_history_drops_everything_before_an_impossible_jump():
+    from eqdesk.datalayer import adjust
+
+    s = [("d1", 0.5), ("d2", 0.5), ("d3", 995.0), ("d4", 1000.0), ("d5", 1010.0)]
+    assert adjust.clean_history(s) == s[2:]
+    ok = [("d1", 100.0), ("d2", 150.0), ("d3", 90.0)]          # +50% and -40%: real moves, kept
+    assert adjust.clean_history(ok) == ok
+    assert adjust.clean_history([("d1", 100.0), ("d2", 30.0), ("d3", 31.0)]) == [("d2", 30.0), ("d3", 31.0)]

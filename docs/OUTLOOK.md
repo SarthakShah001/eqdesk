@@ -26,7 +26,7 @@ An optional AI write-up turns the numbers into a short view, off by default.
 |---|---|---|
 | US close predicts the Nifty's opening gap | gap ≈ 0.09% + 0.28 × S&P 500 move; out-of-sample direction right 71-87% a year (weaker since GIFT Nifty trades overnight) | Expected open |
 | Gaps under 0.2% close during the day; large gaps rarely do | fill rate 86% (flat) vs 18-27% (over 1%) | Opening plan |
-| India VIX overstates moves but ranks them well | close within VIX 1-sd on 79% of days (68% expected); range = −0.22 + 1.27 × VIX/√252 | Expected range, option pricing |
+| India VIX ranks the next day's range well and carries a modest premium | range = −0.22 + 1.27 × VIX/√252 (R² 0.37); implied 17.6% vs realised 16.2% since 2015. (79% of days inside VIX's 1-sd band is mostly fat tails, kurtosis 22, not overpricing.) | Expected range, option pricing |
 | Pre-holiday sessions | +0.12% avg, up 59% (others +0.04%, 53%) | Calendar flag |
 | Stress states are followed by *better* returns, with more risk | VIX ≥ 25: next 20 days up 78%; breadth < 25%: up 69% | Regime table |
 | US 10-year up > 25 bp in 20 sessions | next 20 days up 44%, avg −0.36% (baseline 61%, +0.90%) | The one bearish macro signal found |

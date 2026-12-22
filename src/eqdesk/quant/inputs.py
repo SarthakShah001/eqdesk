@@ -73,7 +73,7 @@ class Panel:
             sd.profile = {"pb": r[2], "roe_pct": r[3], "pe": r[4], "mcap_cr": r[5]}
         for s in self.symbols:
             sd = self.data[s]
-            for d, c in adjust.adjusted_closes(conn, s, price_start):
+            for d, c in adjust.clean_history(adjust.adjusted_closes(conn, s, price_start)):
                 sd.adj_dates.append(d)
                 sd.adj_close.append(c)
             params = [s] + ([price_start.isoformat()] if price_start else [])
