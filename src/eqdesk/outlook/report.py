@@ -43,15 +43,6 @@ def flags(state: dict) -> tuple[list[str], list[str]]:
     ind = state.get("india", {})
     if ind.get("trend") == "downtrend":
         cautions.append("the Nifty is in a downtrend (below a falling 50-day that is under the 200-day)")
-    ra = state.get("global", {}).get("risk_appetite")
-    if ra and ra["score"] <= -1:
-        cautions.append(f"global risk appetite is weak this week (gauge {ra['score']:+.1f})")
-    elif ra and ra["score"] >= 1:
-        supports.append(f"global risk appetite is strong this week (gauge {ra['score']:+.1f})")
-    fl = state.get("flows", {})
-    if fl.get("fpi_equity_5") is not None and fl["fpi_equity_5"] <= -10000:
-        cautions.append(f"foreign investors sold ₹{-fl['fpi_equity_5']:,.0f} cr of equity over 5 reporting days "
-                        "(context: flows mostly follow prices)")
     ev = state.get("events", {})
     cal = state.get("expect", {}).get("calendar") or {}
     if ev.get("pre_holiday") and cal.get("pre_holiday"):
@@ -59,6 +50,19 @@ def flags(state: dict) -> tuple[list[str], list[str]]:
         supports.append(f"the session is the last before a holiday ({p['up']:.0f}% of such sessions rose, "
                         f"avg {f(p['mean'], 2)})")
     return cautions, supports
+
+
+def context_notes(state: dict) -> list[str]:
+    """Readings worth knowing that our research has NOT shown to predict anything: kept out of the lean."""
+    out = []
+    ra = state.get("global", {}).get("risk_appetite")
+    if ra and abs(ra["score"]) >= 1:
+        out.append(f"global risk appetite is {'strong' if ra['score'] > 0 else 'weak'} this week (gauge {ra['score']:+.1f})")
+    fl = state.get("flows", {})
+    if fl.get("fpi_equity") is not None and abs(fl["fpi_equity"]) >= 3000:
+        out.append(f"foreign investors {'sold' if fl['fpi_equity'] < 0 else 'bought'} ₹{abs(fl['fpi_equity']):,.0f} cr of "
+                   f"equity on {fl['date']} (flows mostly follow prices)")
+    return out
 
 
 def the_call(state: dict) -> list[str]:
@@ -108,7 +112,10 @@ def the_call(state: dict) -> list[str]:
             s += " For: " + "; ".join(supports) + "."
         out.append(s)
     else:
-        out.append("**Backdrop:** no regime reading differs much from normal; expect an ordinary session.")
+        out.append("**Backdrop:** no tested regime reading differs much from normal; expect an ordinary session.")
+    ctx = context_notes(state)
+    if ctx:
+        out.append("**Context, not evidence** (untested as predictors): " + "; ".join(ctx) + ".")
     vs = [st for st in state.get("setups", {}).get("setups", []) if st.get("validated") and st.get("count")]
     if vs:
         out.append("**Stocks:** validated setups today: " + "; ".join(

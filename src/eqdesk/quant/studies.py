@@ -320,10 +320,33 @@ def study_regimes(bars, states: dict[str, dict[str, str]]) -> dict:
     return out
 
 
-def study_setups(conn, symbols: list[str], since: str = "2016-01-01", progress=None) -> dict:
-    bench = dict(macro_series_or_prices(conn, NIFTY500))
-    bd = sorted(bench)
-    m5 = {bd[i]: pct(bench[bd[i]], bench[bd[i - 5]]) for i in range(5, len(bd))}
+def _setup_stats(es: list[dict], base: list[dict], cost: float) -> dict:
+    """Net-of-cost averages at 5/10/20 sessions, and the 20-session edge over the baseline (gross)."""
+    row = {"n": len(es)}
+    for h in (5, 10, 20):
+        xs = clean([e[h] for e in es])
+        row[f"h{h}"] = {"mean": statistics.mean(xs) - cost, "beat": sum(1 for x in xs if x > cost) / len(xs) * 100,
+                        "median": statistics.median(xs) - cost} if xs else None
+    b20 = clean([e[20] for e in base])
+    if b20 and row.get("h20"):
+        row["edge20_mean"] = row["h20"]["mean"] + cost - statistics.mean(b20)
+        row["edge20_median"] = row["h20"]["median"] + cost - statistics.median(b20)
+    return row
+
+
+def study_setups(conn, symbols: list[str], since: str = "2016-01-01", progress=None, cost: float = 0.4,
+                 min_price: float = 50.0, min_traded_cr: float = 10.0, holdout: str = "2024-01-01") -> dict:
+    """Each setup against a survivorship baseline, with what makes a backtest honest:
+    - entry at the next session's open, benchmark from that same open (open to close for both);
+    - a round-trip cost (`cost`, %) taken off every trade;
+    - only stocks tradable at the time: price at least `min_price`, 20-day traded value at least `min_traded_cr`;
+    - a holdout: rules were chosen on data before `holdout`, so a setup counts as validated only if it
+      also beats the baseline after it."""
+    bars = {r[0]: (r[1], r[2]) for r in conn.execute(
+        "SELECT date, open, close FROM prices_daily WHERE symbol=? ORDER BY date", (NIFTY500,))}
+    bd = sorted(bars)
+    bclose = {d: bars[d][1] for d in bd}
+    m5 = {bd[i]: pct(bclose[bd[i]], bclose[bd[i - 5]]) for i in range(5, len(bd))}
     ev: dict[str, list] = defaultdict(list)
     for n, sym in enumerate(symbols, 1):
         s = su.load(conn, sym, "2014-06-01")
@@ -331,22 +354,24 @@ def study_setups(conn, symbols: list[str], since: str = "2016-01-01", progress=N
             continue
         last: dict[str, int] = {}
         for i in range(260, len(s.dates) - 21):
-            if s.dates[i] < since:
+            if s.dates[i] < since or not su.tradable(s, i, min_price, min_traded_cr):
                 continue
             hits = ["baseline"] if i % 10 == 0 else []
             hits += [k for k, (_, _, fn) in su.SETUPS.items() if fn(s, i, m5)]
+            if not hits:
+                continue
+            entry_day = s.dates[i + 1]
+            b_open = (bars.get(entry_day) or (None, None))[0]
+            if not b_open:
+                continue
             for k in hits:
                 if i - last.get(k, -99) < 10:
                     continue
                 last[k] = i
-                kb = bisect.bisect_left(bd, s.dates[i + 1])
-                if kb == 0 or kb >= len(bd) or bd[kb] != s.dates[i + 1]:
-                    continue
-                b0 = bench[bd[kb - 1]]
                 rec = {"date": s.dates[i]}
                 for h in (5, 10, 20):
                     kh = bisect.bisect_right(bd, s.dates[i + h]) - 1
-                    rec[h] = pct(s.close[i + h], s.open[i + 1]) - pct(bench[bd[kh]], b0)
+                    rec[h] = pct(s.close[i + h], s.open[i + 1]) - pct(bclose[bd[kh]], b_open)
                 ev[k].append(rec)
         if progress and n % 100 == 0:
             progress(f"research: setups {n}/{len(symbols)} stocks")
@@ -355,25 +380,25 @@ def study_setups(conn, symbols: list[str], since: str = "2016-01-01", progress=N
     for e in base:
         base_by_year[e["date"][:4]].append(e[20])
     base_year_mean = {y: statistics.mean(clean(v)) for y, v in base_by_year.items() if v}
-    b20 = clean([e[20] for e in base])
     out = {}
     for k, es in ev.items():
-        row = {"n": len(es)}
-        for h in (5, 10, 20):
-            xs = clean([e[h] for e in es])
-            row[f"h{h}"] = {"mean": statistics.mean(xs), "beat": sum(1 for x in xs if x > 0) / len(xs) * 100,
-                            "median": statistics.median(xs)} if xs else None
-        if k != "baseline" and b20 and row.get("h20"):
+        row = _setup_stats(es, base, cost)
+        row["cost"], row["min_price"], row["min_traded_cr"] = cost, min_price, min_traded_cr
+        if k != "baseline" and row.get("h20"):
             by_y = defaultdict(list)
             for e in es:
                 by_y[e["date"][:4]].append(e[20])
             yrs = {y: statistics.mean(clean(v)) - base_year_mean.get(y, 0) for y, v in by_y.items() if len(v) >= 20}
-            row["edge20_mean"] = row["h20"]["mean"] - statistics.mean(b20)
-            row["edge20_median"] = row["h20"]["median"] - statistics.median(b20)
             row["years_better"] = sum(1 for v in yrs.values() if v > 0) / len(yrs) * 100 if yrs else None
             row["years"] = len(yrs)
-            row["validated"] = bool(row["n"] >= 200 and row["edge20_mean"] >= 0.3 and row["edge20_median"] > 0
-                                    and (row["years_better"] or 0) >= 60)
+            fit = _setup_stats([e for e in es if e["date"] < holdout], [e for e in base if e["date"] < holdout], cost)
+            hold = _setup_stats([e for e in es if e["date"] >= holdout], [e for e in base if e["date"] >= holdout], cost)
+            row["fit"], row["holdout"] = fit, hold
+            fit_ok = (fit["n"] >= 200 and (fit.get("edge20_mean") or 0) >= 0.3 and (fit.get("edge20_median") or 0) > 0
+                      and (row["years_better"] or 0) >= 60)
+            hold_ok = hold["n"] >= 100 and (hold.get("edge20_mean") or 0) > 0
+            net_ok = (row["h20"]["mean"] or 0) > 0
+            row["validated"] = bool(fit_ok and hold_ok and net_ok)
         out[k] = row
     return out
 
@@ -437,7 +462,10 @@ def run(conn: sqlite3.Connection, cfg=None, progress=print, setups: bool = True)
     breadth = breadth_by_date(conn, symbols)
     results["regimes"] = study_regimes(bars, daily_states(conn, bars, breadth))
     if setups:
-        results["setups"] = study_setups(conn, symbols, progress=progress)
+        g = (lambda k, d: cfg.get(k, d)) if cfg else (lambda k, d: d)
+        results["setups"] = study_setups(conn, symbols, progress=progress, cost=float(g("outlook.cost_pct", 0.4)),
+                                         min_price=float(g("outlook.min_price", 50)),
+                                         min_traded_cr=float(g("outlook.min_traded_cr", 10)))
     now = now_ist().isoformat()
     conn.execute("DELETE FROM research_results")
     for study, by_key in results.items():
@@ -531,22 +559,28 @@ def to_markdown(res: dict, sample: tuple[str, str] | None = None) -> str:
             L.append("")
     st = res.get("setups", {})
     if st:
+        b = st.get("baseline") or {}
         L += ["## Stock setups against a survivorship baseline (2016 on)", "",
-              "Enter at the next open; return minus the Nifty 500 over the same sessions. Validated: at least 200 cases, "
-              "20-session edge over the baseline of 0.3 points or more, a positive median edge, and better than the "
-              "baseline in at least 60% of years.", "",
-              "| Setup | Cases | 5 sessions | 20 sessions | beat | Edge over baseline (avg / median) | Years better | Validated |",
-              "|---|---:|---:|---:|---:|---:|---:|:-:|"]
-        b = st.get("baseline")
-        if b and b.get("h20"):
-            L.append(f"| Baseline: any stock-day | {b['n']:,} | {_f(b['h5']['mean'])} | {_f(b['h20']['mean'])} | "
-                     f"{b['h20']['beat']:.0f}% | – | – | – |")
+              f"Enter at the next open; return minus the Nifty 500 from that same open, after a {b.get('cost', 0.4):.1f}% "
+              f"round-trip cost. Only stocks tradable at the time (price ₹{b.get('min_price', 50):.0f}+, 20-day traded value "
+              f"₹{b.get('min_traded_cr', 10):.0f} cr+). The rules were chosen on data before 2024; validated means: on that "
+              "data at least 200 cases, a 20-session edge over the baseline of 0.3 points or more with a positive median, "
+              "better than the baseline in 60% of years; and on 2024 onwards (the holdout) still better than the "
+              "baseline; and positive after costs.", "",
+              "| Setup | Cases | 5 sessions, net | 20 sessions, net | beat | Edge over baseline (avg / median) | "
+              "Holdout edge (cases) | Years better | Validated |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|:-:|"]
+        if b.get("h20"):
+            L.append(f"| Baseline: any tradable stock-day | {b['n']:,} | {_f(b['h5']['mean'])} | {_f(b['h20']['mean'])} | "
+                     f"{b['h20']['beat']:.0f}% | – | – | – | – |")
         for k, (name, rule, _) in su.SETUPS.items():
             r = st.get(k)
             if not r or not r.get("h20"):
                 continue
+            ho = r.get("holdout") or {}
             L.append(f"| {name}: {rule} | {r['n']:,} | {_f(r['h5']['mean'])} | {_f(r['h20']['mean'])} | {r['h20']['beat']:.0f}% | "
                      f"{_f(r.get('edge20_mean'), 2, True, '')} / {_f(r.get('edge20_median'), 2, True, '')} | "
+                     f"{_f(ho.get('edge20_mean'), 2, True, '')} ({ho.get('n', 0):,}) | "
                      f"{_f(r.get('years_better'), 0, False)} | {'yes' if r.get('validated') else 'no'} |")
         L.append("")
     return "\n".join(L) + "\n"

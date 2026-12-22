@@ -20,6 +20,7 @@ class Series:
     close: list[float]
     open: list[float]
     volume: list[float]
+    raw: list[float] = field(default_factory=list)                   # unadjusted close, for rupee floors
     _ps: list[float] = field(default_factory=list, repr=False)      # prefix sums of close
     _pv: list[float] = field(default_factory=list, repr=False)      # prefix sums of volume
     hi252: list[float | None] = field(default_factory=list, repr=False)  # max close of the 252 sessions before i
@@ -68,7 +69,7 @@ def load(conn: sqlite3.Connection, symbol: str, start: str | None = None) -> Ser
     adj = dict(adjust.clean_history(adjust.adjusted_closes(conn, symbol)))
     q = "SELECT date, open, close, volume FROM prices_daily WHERE symbol=?" + (" AND date>=?" if start else "") + " ORDER BY date"
     rows = conn.execute(q, (symbol, start) if start else (symbol,)).fetchall()
-    d, c, o, v = [], [], [], []
+    d, c, o, v, raw = [], [], [], [], []
     for r in rows:
         if r[0] not in adj or not r[2]:
             continue
@@ -77,7 +78,18 @@ def load(conn: sqlite3.Connection, symbol: str, start: str | None = None) -> Ser
         c.append(adj[r[0]])
         o.append((r[1] or r[2]) * f)
         v.append(r[3] or 0)
-    return Series(symbol, d, c, o, v) if len(d) >= 30 else None
+        raw.append(r[2])
+    return Series(symbol, d, c, o, v, raw) if len(d) >= 30 else None
+
+
+def tradable(s: Series, i: int, min_price: float, min_traded_cr: float) -> bool:
+    """Point in time: price and 20-session average traded value (₹ crore) as they were on session i."""
+    if i < 20 or not s.raw:
+        return False
+    if s.raw[i] < min_price:
+        return False
+    tv = sum(s.raw[k] * (s.volume[k] or 0) for k in range(i - 19, i + 1)) / 20 / 1e7
+    return tv >= min_traded_cr
 
 
 # ------------------------------------------------------------------ rules

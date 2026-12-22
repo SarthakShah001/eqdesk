@@ -171,3 +171,13 @@ def test_headline_matching_ignores_publishers_and_group_names(conn):
     items = rss.parse("x", b"<rss><channel><item><title>M&M and Tata & Sons</title><link>https://a.b/c?x=1&y=2</link>"
                            b"</item></channel></rss>")
     assert items[0]["title"] == "M&M and Tata & Sons" and items[0]["link"] == "https://a.b/c?x=1&y=2"
+
+
+def test_lean_counts_only_tested_evidence():
+    st = {"global": {"risk_appetite": {"score": 2.0}}, "flows": {"fpi_equity": -8000.0, "fpi_equity_5": -20000.0,
+                                                                  "date": "2026-12-22"},
+          "regime": [], "breadth": {}, "india": {}, "events": {}, "expect": {}}
+    cautions, supports = report.flags(st)
+    assert cautions == [] and supports == []                  # neither reading has a tested record
+    call = " ".join(report.the_call(st))
+    assert "Context, not evidence" in call and "risk appetite" in call and "flows mostly follow prices" in call

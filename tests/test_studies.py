@@ -39,7 +39,7 @@ def build_market(conn):
         c = o * (1 + rnd.gauss(0.03, 0.7) / 100)
         hi, lo = max(o, c) * (1 + abs(rnd.gauss(0, 0.3)) / 100), min(o, c) * (1 - abs(rnd.gauss(0, 0.3)) / 100)
         nifty.append({"date": d.isoformat(), "open": o, "high": hi, "low": lo, "close": c, "volume": 1})
-        n500.append({"date": d.isoformat(), "close": c * 0.9, "volume": 1})
+        n500.append({"date": d.isoformat(), "open": o * 0.9, "close": c * 0.9, "volume": 1})
         vix.append({"date": d.isoformat(), "close": 14 + 4 * abs(rnd.gauss(0, 1)), "volume": 1})
         px = c
     prices.store_candles(conn, "NIFTY 50", nifty)
@@ -58,7 +58,7 @@ def build_market(conn):
             drift = 0.08 if j % 2 == 0 else -0.02
             p *= 1 + rnd.gauss(drift, 1.5) / 100
             rows.append({"date": d.isoformat(), "open": p * (1 + rnd.gauss(0, 0.3) / 100), "high": p, "low": p,
-                         "close": p, "volume": 1000 + rnd.randint(0, 500)})
+                         "close": p, "volume": 2_000_000 + rnd.randint(0, 500_000)})
         prices.store_candles(conn, sym, rows)
     conn.commit()
     return days
@@ -112,3 +112,19 @@ def test_clean_history_drops_everything_before_an_impossible_jump():
     ok = [("d1", 100.0), ("d2", 150.0), ("d3", 90.0)]          # +50% and -40%: real moves, kept
     assert adjust.clean_history(ok) == ok
     assert adjust.clean_history([("d1", 100.0), ("d2", 30.0), ("d3", 31.0)]) == [("d2", 30.0), ("d3", 31.0)]
+
+
+def test_tradable_floor_and_holdout_rule(conn, cfg, market):
+    from eqdesk.quant import setups as su_
+
+    s = su_.Series("P", [f"d{i:03d}" for i in range(40)], [10.0] * 40, [10.0] * 40, [5_000_000.0] * 40, [10.0] * 40)
+    assert not su_.tradable(s, 30, 50, 10)                   # ₹10 stock: under the price floor
+    s2 = su_.Series("Q", [f"d{i:03d}" for i in range(40)], [200.0] * 40, [200.0] * 40, [10_000.0] * 40, [200.0] * 40)
+    assert not su_.tradable(s2, 30, 50, 10)                  # ₹0.2 cr a day: under the liquidity floor
+    s3 = su_.Series("R", [f"d{i:03d}" for i in range(40)], [200.0] * 40, [200.0] * 40, [1_000_000.0] * 40, [200.0] * 40)
+    assert su_.tradable(s3, 30, 50, 10)                      # ₹20 cr a day
+    res = studies.run(conn, cfg, progress=lambda m: None)
+    for k, r in res["setups"].items():
+        if k != "baseline" and r.get("h20"):
+            assert "holdout" in r and r["holdout"]["n"] == 0   # synthetic history ends in 2022: no holdout yet
+            assert r["validated"] is False                     # so nothing can be validated

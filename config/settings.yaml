@@ -91,6 +91,13 @@ futures:
     - {exchange: NFO, name: NIFTY}
     - {exchange: NFO, name: BANKNIFTY}
 
+outlook:
+  universe: [liquid500]
+  cost_pct: 0.4               # round trip in the setup backtest: STT both sides, charges, slippage
+  min_price: 50               # no stock under ₹50 in the backtest or on the screen
+  min_traded_cr: 10           # backtest: 20-day traded value at the signal date, ₹ crore
+  screen_min_traded_cr: 20    # today's screen: stricter, as today's markets are larger
+
 macro:
   # Outside data for the outlook. Cboe and Treasury need no sign-up; FRED needs a free key
   # (FRED_API_KEY in .env) and adds the dollar index, Brent, Nasdaq, Nikkei and credit spreads.

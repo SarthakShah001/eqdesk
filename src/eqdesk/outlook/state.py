@@ -365,7 +365,7 @@ def regime_block(conn, india: dict, breadth: dict, research: dict) -> list[dict]
 
 
 def setups_block(conn, research: dict, symbols: list[str], fno: set[str], grades: dict, now: datetime,
-                 limit: int = 8) -> dict:
+                 limit: int = 8, min_price: float = 50.0, min_traded_cr: float = 20.0) -> dict:
     stats = research.get("setups", {})
     bench = studies.macro_series_or_prices(conn, "NIFTY 500")
     m5 = {bench[i][0]: studies.pct(bench[i][1], bench[i - 5][1]) for i in range(5, len(bench))}
@@ -377,6 +377,8 @@ def setups_block(conn, research: dict, symbols: list[str], fno: set[str], grades
         if s is None or len(s.dates) < 260:
             continue
         i = len(s.dates) - 1
+        if not su.tradable(s, i, min_price, min_traded_cr):      # no penny or thinly traded names on the screen
+            continue
         g = grades.get(sym, {})
         hl = conn.execute("SELECT high, low, close FROM prices_daily WHERE symbol=? ORDER BY date DESC LIMIT 14", (sym,)).fetchall()
         atr = statistics.mean([(h - lw) / c * 100 for h, lw, c in hl if h and lw and c]) if hl else None
@@ -483,6 +485,8 @@ def build(conn: sqlite3.Connection, cfg: Config, now: datetime | None = None, ki
     state["news"] = news_block(conn, cfg, now)
     state["positioning"] = positioning_block(conn, kite, state["india"].get("close"), now)
     state["regime"] = regime_block(conn, state["india"], state["breadth"], research)
-    state["setups"] = setups_block(conn, research, symbols, fno, grades, now)
+    state["setups"] = setups_block(conn, research, symbols, fno, grades, now,
+                                   min_price=float(cfg.get("outlook.min_price", 50)),
+                                   min_traded_cr=float(cfg.get("outlook.screen_min_traded_cr", 20)))
     state["expect"] = expectations(state, research, gift)
     return state
