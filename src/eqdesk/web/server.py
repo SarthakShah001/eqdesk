@@ -210,7 +210,8 @@ class Site:
     def research(self) -> tuple[str, str]:
         """The statistical reports the CLI writes: grades backtest and event study."""
         parts = []
-        for name, cmd in (("event_study.md", "eqdesk study"), ("grades_backtest.md", "eqdesk grades --backtest")):
+        for name, cmd in (("research.md", "eqdesk research"), ("event_study.md", "eqdesk study"),
+                          ("grades_backtest.md", "eqdesk grades --backtest")):
             p = self.cfg.reports_dir / name
             if p.exists():
                 when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%d %b %Y %H:%M")

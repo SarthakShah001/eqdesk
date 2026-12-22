@@ -454,6 +454,25 @@ def cmd_backfill(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_research(cfg: Config, args) -> int:
+    """Recompute the outlook's studies from the store; write reports/research.md."""
+    from .quant import studies
+
+    conn = db.connect(cfg.db_path)
+    res = studies.run(conn, cfg, setups=not args.quick)
+    if "note" in res:
+        print(res["note"])
+        return 1
+    span = conn.execute("SELECT MIN(sample_from), MAX(sample_to) FROM research_results").fetchone()
+    md = studies.to_markdown(res, tuple(span))
+    out = cfg.reports_dir / "research.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(md, encoding="utf-8")
+    print(md)
+    print(f"written to {out}")
+    return 0
+
+
 def cmd_study(cfg: Config, args) -> int:
     """Event study over every stored filing: measure new ones, then write reports/event_study.md."""
     from .quant import events as ev
@@ -694,6 +713,8 @@ def main(argv: list[str] | None = None) -> int:
     bf = sub.add_parser("backfill", help="one-off: whole-market price history, results history for the liquid 500, grades")
     bf.add_argument("--prices-only", action="store_true")
     bf.add_argument("--skip-results", action="store_true", help="prices, actions and grades only")
+    rp = sub.add_parser("research", help="recompute the outlook's studies on our history (writes reports/research.md)")
+    rp.add_argument("--quick", action="store_true", help="skip the stock-setup backtest (the slow part)")
     stp = sub.add_parser("study", help="event study: price reaction to every kind of filing (writes reports/event_study.md)")
     stp.add_argument("--since", help="only events from this date (YYYY-MM-DD)")
     gp = sub.add_parser("grades", help="factor grades for the universe (--backtest to test them on past months)")
@@ -713,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
-        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study,
+        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")
