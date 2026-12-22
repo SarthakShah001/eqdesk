@@ -254,6 +254,10 @@ def cmd_sync(cfg: Config, args) -> int:
         step_market_filings(conn, cfg, bse, gaps, since=since)
     if what in ("all", "futures"):
         step_futures(conn, cfg, kite, gaps)
+    if what in ("all", "macro"):
+        from .datalayer import macro as macro_data
+
+        gaps.update(macro_data.sync_all(conn, cfg, force=getattr(args, "full", False)))
     if what in ("all", "news"):
         gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, market_symbols(conn)).items()})
     _print_gaps(gaps)
@@ -649,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("sync", help="pull data from sources")
     sp.add_argument("what", nargs="?", default="all",
                     choices=["all", "universe", "instruments", "calendar", "filings", "news",
-                             "prices", "actions", "fundamentals", "results", "announcements", "futures"])
+                             "prices", "actions", "fundamentals", "results", "announcements", "futures", "macro"])
     sp.add_argument("--since", help="announcements: backfill from this date (YYYY-MM-DD)")
     sp.add_argument("--full", action="store_true", help="prices: refetch from prices.history_start")
     sp.add_argument("--symbols", nargs="*", help="prices: only these symbols")

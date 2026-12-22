@@ -272,3 +272,20 @@ def no_network_feeds(monkeypatch):
         return b"<rss><channel></channel></rss>"
 
     monkeypatch.setattr(rss, "fetch", fetch)
+
+
+@pytest.fixture(autouse=True)
+def no_network_globaldata(monkeypatch):
+    """Outlook sources never go to the network in tests unless a test passes its own opener."""
+    import urllib.request
+
+    from eqdesk.sources import globaldata
+
+    real = globaldata.get_text
+
+    def get_text(url, opener=None, timeout=60):
+        if opener is None or opener is urllib.request.urlopen:
+            raise OSError("network disabled in tests")
+        return real(url, opener, timeout)
+
+    monkeypatch.setattr(globaldata, "get_text", get_text)

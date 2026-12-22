@@ -79,6 +79,15 @@ futures:
     - {exchange: NFO, name: NIFTY}
     - {exchange: NFO, name: BANKNIFTY}
 
+macro:
+  # Outside data for the outlook. Cboe and Treasury need no sign-up; FRED needs a free key
+  # (FRED_API_KEY in .env) and adds the dollar index, Brent, Nasdaq, Nikkei and credit spreads.
+  refresh_hours: 6
+  cboe: [SPX, VIX, VIX9D, VIX3M, VVIX, SKEW, VXN, VXEEM, VXFXI, OVX, GVZ, RUT]
+  treasury_start_year: 2010
+  fred: [DTWEXBGS, DCOILBRENTEU, NASDAQCOM, NIKKEI225, BAMLH0A0HYM2, T10YIE, DEXINUS]
+  fred_start: "2010-01-01"
+
 corporate_actions:
   history_start: "2010-01-01"
   refresh_days: 7               # re-pull each stock's actions weekly
@@ -141,3 +150,10 @@ news:
     - {name: "Business Standard companies", url: "https://www.business-standard.com/rss/companies-101.rss"}
     - {name: "BusinessLine markets", url: "https://www.thehindubusinessline.com/markets/feeder/default.rss"}
     - {name: "BusinessLine companies", url: "https://www.thehindubusinessline.com/companies/feeder/default.rss"}
+    - {name: "RBI press releases", url: "https://www.rbi.org.in/pressreleases_rss.xml", topic: macro}
+    # Google News topic searches (last day), for the outlook's macro headlines
+    - {name: "News: Indian market", url: "https://news.google.com/rss/search?q=Nifty+OR+Sensex+when:1d&hl=en-IN&gl=IN&ceid=IN:en", topic: market}
+    - {name: "News: RBI, rupee, inflation", url: "https://news.google.com/rss/search?q=RBI+OR+rupee+OR+%22India+inflation%22+when:1d&hl=en-IN&gl=IN&ceid=IN:en", topic: macro}
+    - {name: "News: oil", url: "https://news.google.com/rss/search?q=%22crude+oil%22+OR+Brent+OR+OPEC+when:1d&hl=en-IN&gl=IN&ceid=IN:en", topic: macro}
+    - {name: "News: Fed and yields", url: "https://news.google.com/rss/search?q=%22Federal+Reserve%22+OR+%22Treasury+yields%22+when:1d&hl=en-US&gl=US&ceid=US:en", topic: global}
+    - {name: "News: foreign flows", url: "https://news.google.com/rss/search?q=FPI+OR+FII+outflows+India+when:1d&hl=en-IN&gl=IN&ceid=IN:en", topic: market}
