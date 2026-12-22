@@ -128,10 +128,13 @@ portfolio:
 
 llm:
   enabled: false           # off until you choose to pay for API usage
-  # The build plan's cost estimate assumed claude-haiku-5-5 (cheapest). Opus is the
-  # most capable; stage 1 volumes are small either way. Change freely.
-  model: claude-opus-5-5
+  # Claude Opus 5.6 is the current Opus (needs 30-day data retention on the API account).
+  # claude-fable-5-2 is the most capable model, at about twice the price. Change freely.
+  model: claude-opus-5-6
   effort: low               # tagging is simple classification
+  fallbacks: true           # if the model declines a request, another model answers it in the same call
+  outlook_model: claude-opus-5-6   # the outlook's AI write-up (eqdesk outlook --ai)
+  outlook_effort: high
   batch_size: 25
   overview_in_brief: true   # a short "what matters" paragraph at the top of the brief
 

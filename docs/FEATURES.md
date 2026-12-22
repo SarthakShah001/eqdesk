@@ -86,6 +86,9 @@ Updated 15 Dec 2026.
 | Event study: abnormal return and volume around every kind of filing, whole market, with monthly-clustered t-stats | Kite, BSE filings | Built: runs after the announcements backfill | 6 |
 | Post-results drift by profit growth (does the price keep moving after strong or weak quarters?) | Kite, BSE results, BSE filings | Built | 6 |
 | Research page: backtest and event-study reports in the app | own reports | Built | 6 |
+| Daily top-down outlook: global, macro, flows, events, India state, regime evidence, validated setups, expected open and range | Cboe, US Treasury, NSDL, world calendar, Kite, BSE, own research | Built: first live run pending | 7 |
+| Outlook scorecard: each run's calls scored against what happened | own store | Built | 7 |
+| Research behind the outlook (gap model, gaps after the open, VIX range, calendar, regimes, setups vs a survivorship baseline) | own store | Built | 6 |
 | Earnings trend (acceleration, consecutive growth) | BSE results | Built | 6 |
 | Results vs last year and last quarter on the day | BSE results | Partial: next-day sync, not live | 1 |
 | Analyst consensus estimates, revisions, surprises | none free | Paid | — |

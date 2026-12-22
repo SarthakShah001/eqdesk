@@ -151,7 +151,10 @@ Other commands: `eqdesk status`, `eqdesk calendar [--days 30] [--all]`,
 `eqdesk backfill` (whole-market price history, then results),
 `eqdesk sync announcements [--since 2021-01-01]` (every BSE company's filings),
 `eqdesk sync futures` (daily commodity, rupee and index futures series),
-`eqdesk study [--since]` (event study of price reactions to filings; the Research page shows it), `eqdesk grades
+`eqdesk study [--since]` (event study of price reactions to filings; the Research page shows it),
+`eqdesk research` (the outlook's studies on our history, weekly), `eqdesk outlook [--gift LEVEL] [--ai]`
+(the top-down brief for the next session; run it in the evening and again before 9:15; see docs/OUTLOOK.md),
+`eqdesk sync macro` (Cboe, US Treasury, NSDL FPI flows, world calendar; FRED with a free key), `eqdesk grades
 [--backtest]`, `eqdesk serve` (the browser app at http://127.0.0.1:8765).
 
 ### Portfolio history from Console

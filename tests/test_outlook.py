@@ -91,3 +91,58 @@ def test_outlook_page(cfg, conn):
     (cfg.reports_dir / "outlook" / "latest.md").write_text("# Outlook for Wednesday\n\n## The call\n\n- **Open:** flat\n")
     code, html = site.page("/outlook", {})
     assert "The call" in html and 'href="/outlook"' in html
+
+
+def test_ai_write_up_is_checked_against_the_numbers(conn, cfg, market):
+    import pytest as _pytest
+    from types import SimpleNamespace
+
+    from eqdesk import llm
+    from eqdesk.outlook import narrative
+
+    days = market
+    studies.run(conn, cfg, progress=lambda m: None, setups=False)
+    st = ost.build(conn, cfg, now=_now_after(days))
+    close = round(st["india"]["close"])
+
+    class Fake:
+        def __init__(self, reply):
+            self.reply, self.calls = reply, []
+            self.messages = self
+
+        def create(self, **kw):
+            self.calls.append(kw)
+            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(self.reply))],
+                                   usage=SimpleNamespace(input_tokens=5000, output_tokens=300), _request_id="r")
+
+    good = Fake({"call": [f"The Nifty closed at {close:,}; expect an ordinary range."], "change_my_mind": ["A gap over 1%."]})
+    cfg.settings["llm"]["enabled"] = True
+    lines = narrative.write(conn, cfg, st, client=good)
+    assert lines[0].startswith("The Nifty closed") and "What would change this view" in lines[-1]
+    assert good.calls[0]["model"] == "claude-opus-5-6" and good.calls[0]["output_config"]["effort"] == "high"
+    bad = Fake({"call": ["The Nifty will hit 31,337.5 tomorrow."], "change_my_mind": []})
+    with _pytest.raises(llm.LLMUnavailable):
+        narrative.write(conn, cfg, st, client=bad)
+
+
+def test_llm_uses_fallbacks_and_retries_a_schema_failure(cfg):
+    from types import SimpleNamespace
+
+    from eqdesk import llm
+
+    class Beta:
+        def __init__(self):
+            self.calls, self.n = [], 0
+            self.beta = SimpleNamespace(messages=self)
+
+        def create(self, **kw):
+            self.calls.append(kw)
+            self.n += 1
+            stop = "schema_enforcement_failed" if self.n == 1 else "end_turn"
+            return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text='{"ok": true}')],
+                                   usage=SimpleNamespace(input_tokens=1, output_tokens=1), _request_id="r")
+
+    c = Beta()
+    out = llm.structured_call(c, cfg, None, "t", "sys", "user", {"type": "object"})
+    assert out == {"ok": True} and len(c.calls) == 2
+    assert c.calls[0]["betas"] == ["server-side-fallback-2026-07-01"] and c.calls[0]["fallbacks"] == "default"

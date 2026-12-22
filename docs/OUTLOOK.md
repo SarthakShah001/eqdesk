@@ -89,4 +89,24 @@ outlook/narrative.py    optional AI write-up (llm.outlook_model)
 ```
 
 Commands: `eqdesk research` (weekly), `eqdesk outlook [--evening|--premarket]
-[--gift LEVEL] [--no-sync]`. Reports go to `reports/outlook/`.
+[--gift LEVEL] [--no-sync] [--ai]`. Reports go to `reports/outlook/`; the Outlook
+page in the app shows the latest.
+
+## Daily routine
+
+1. Evening, after the close: `eqdesk login` (once a day), then `eqdesk outlook`.
+   It syncs prices, global series, flows, the calendar and headlines, scores
+   yesterday's calls, and writes the outlook for the next session.
+2. Before 9:15: `eqdesk outlook --gift 25430` with GIFT Nifty's level, which
+   replaces the model's expected open.
+3. Weekly (or after a big backfill): `eqdesk research`.
+
+## AI write-up (optional, costs money)
+
+`eqdesk outlook --ai` asks Claude (`llm.outlook_model`, default Claude Opus 5.6
+at high effort) to write the call from the run's own numbers. Every number in
+the reply is checked against the computed state; a reply citing anything else is
+rejected and the rule-based call stands. Needs `llm.enabled: true` and
+credentials (`ant auth login`, or ANTHROPIC_API_KEY in `.env`). Opus 5.6 needs
+30-day data retention on the API account. A run costs roughly ₹2-4 at these
+sizes (about 10,000 tokens in, 1,000 out).

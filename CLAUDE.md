@@ -14,7 +14,8 @@ CLI `eqdesk`.
   `config/macro_events.yaml`, `config/local.yaml` stay out of git.
 - Ask before paying for or signing up to anything (data plans, APIs, LLM use).
 - LLM features are off by default (`llm.enabled`); numbers and grades always
-  come from code, never from the model.
+  come from code, never from the model (the outlook's AI write-up is rejected if
+  it cites a number the computed state doesn't contain).
 
 ## Conventions
 - Canonical stock key: NSE trading symbol (`securities.symbol`).
@@ -22,7 +23,8 @@ CLI `eqdesk`.
   has been merged to main (the user's DB has applied it).
 - Sources in `src/eqdesk/sources/`, features in a package per stage
   (`desk/` = stage 1, `datalayer/` = stage 2, `pages/` = stage 3,
-  `portfolio/` = stage 4, `quant/` = stage 6, `web/` = the browser app).
+  `portfolio/` = stage 4, `quant/` = stage 6, `outlook/` = the daily top-down brief
+  (design and research: docs/OUTLOOK.md), `web/` = the browser app).
   Standing design rules: docs/DESIGN_PRINCIPLES.md; feature status:
   docs/FEATURES.md (update it when a feature lands). Clients are passed in so tests
   use fakes (`tests/conftest.py`: FakeKite, FakeBSE; `tests/bse_fixture.py`:

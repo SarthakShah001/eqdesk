@@ -246,7 +246,7 @@ def tag_with_llm(conn: sqlite3.Connection, cfg: Config, client, since: datetime 
         params.append(since.isoformat())
     rows = conn.execute(q + " ORDER BY f.published_at", params).fetchall()
     size = int(cfg.get("llm.batch_size", 25))
-    model = cfg.get("llm.model", "claude-opus-5-5")
+    model = cfg.get("llm.model", "claude-opus-5-6")
     done = 0
     for i in range(0, len(rows), size):
         batch = rows[i : i + size]
