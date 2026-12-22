@@ -20,7 +20,10 @@ _GENERIC = {"india", "indian", "national", "capital", "finance", "financial", "p
             "metal", "metals", "industries", "international", "technologies", "systems", "solutions", "services",
             "enterprises", "holdings", "investments", "motors", "foods", "chemicals", "textiles", "cement", "sugar",
             "paper", "tea", "oil", "gas", "data", "digital", "media", "network", "auto", "home", "life", "health",
-            "royal", "premier", "supreme", "prime", "future", "first", "alpha", "omega", "delta", "ideal", "modern"}
+            "royal", "premier", "supreme", "prime", "future", "first", "alpha", "omega", "delta", "ideal", "modern",
+            # business-group names: "Birla" or "Tata" alone does not say which listed company
+            "birla", "tata", "adani", "bajaj", "mahindra", "jindal", "godrej", "hinduja", "kirloskar", "piramal",
+            "murugappa", "essar", "ruia", "wadia", "shapoorji", "torrent", "dalmia", "goenka"}
 
 
 def _patterns(conn: sqlite3.Connection, symbols: list[str]) -> dict[str, tuple[re.Pattern | None, re.Pattern | None]]:
@@ -46,6 +49,13 @@ def _patterns(conn: sqlite3.Connection, symbols: list[str]) -> dict[str, tuple[r
     return pats
 
 
+def headline_text(title: str, feed: str | None = None) -> str:
+    """The headline without the ' - Publisher' suffix Google News appends (it would match the publisher's own stock)."""
+    if feed and feed.startswith("News:") and " - " in title:
+        return title.rsplit(" - ", 1)[0]
+    return title
+
+
 def match(pats: dict, title: str) -> list[str]:
     return [s for s, (t, n) in pats.items() if (t and t.search(title)) or (n and n.search(title))]
 
@@ -67,7 +77,7 @@ def sync_news(conn: sqlite3.Connection, cfg: Config, symbols: list[str], opener=
                 now = now_ist().isoformat()
                 new = 0
                 for it in items:
-                    matched = match(pats, it["title"])
+                    matched = match(pats, headline_text(it["title"], name))
                     cur = conn.execute(
                         """INSERT OR IGNORE INTO news_items (id, feed, title, link, published_at, symbols, fetched_at)
                            VALUES (?,?,?,?,?,?,?)""",

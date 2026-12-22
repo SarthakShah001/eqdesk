@@ -21,7 +21,7 @@ def record(conn: sqlite3.Connection, run_id: int, state: dict, per_setup: int = 
     session = state["session"]
     ex = state.get("expect", {})
     calls = []
-    if ex.get("gap"):
+    if ex.get("gap") and not ex["gap"].get("pending"):
         calls.append(("gap", {"pct": ex["gap"]["pct"], "source": ex["gap"]["source"]}))
     if ex.get("range"):
         calls.append(("range", {"pct": ex["range"]["pct"]}))

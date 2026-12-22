@@ -35,8 +35,18 @@ def _when(text: str | None) -> str | None:
         return None
 
 
+def _lenient(xml: bytes) -> bytes:
+    """Escape bare '&' (a common publisher mistake) so the feed parses."""
+    import re
+
+    return re.sub(rb"&(?!#?\w+;)", b"&amp;", xml)
+
+
 def parse(feed_name: str, xml: bytes) -> list[dict]:
-    root = ET.fromstring(xml)
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        root = ET.fromstring(_lenient(xml))
     items = []
     for it in root.iter("item"):
         items.append({

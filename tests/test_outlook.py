@@ -146,3 +146,28 @@ def test_llm_uses_fallbacks_and_retries_a_schema_failure(cfg):
     out = llm.structured_call(c, cfg, None, "t", "sys", "user", {"type": "object"})
     assert out == {"ok": True} and len(c.calls) == 2
     assert c.calls[0]["betas"] == ["server-side-fallback-2026-07-01"] and c.calls[0]["fallbacks"] == "default"
+
+
+def test_stale_data_does_not_inflate_the_gap(conn, cfg, market):
+    days = market
+    studies.run(conn, cfg, progress=lambda m: None, setups=False)
+    st = ost.build(conn, cfg, now=_now_after(days) + timedelta(days=7))
+    assert st["expect"]["gap"].get("pending")              # no US close since the last session that should exist
+    md = report.render(st)
+    assert "no US session has closed" in md and "session(s) old" in md
+
+
+def test_headline_matching_ignores_publishers_and_group_names(conn):
+    from eqdesk import universe as uv
+    from eqdesk.desk import news as nw
+    from eqdesk.sources import rss
+
+    uv.upsert_security(conn, "BIRLACORPN", name="BIRLA CORPORATION LTD")
+    uv.upsert_security(conn, "NDTV", name="NEW DELHI TELEVISION LTD")
+    pats = nw._patterns(conn, ["BIRLACORPN", "NDTV"])
+    assert nw.match(pats, "Aditya Birla Group completes acquisition") == []
+    t = nw.headline_text("Experts back Urjit Patel to lead RBI - NDTV Profit", "News: RBI, rupee, inflation")
+    assert nw.match(pats, t) == []
+    items = rss.parse("x", b"<rss><channel><item><title>M&M and Tata & Sons</title><link>https://a.b/c?x=1&y=2</link>"
+                           b"</item></channel></rss>")
+    assert items[0]["title"] == "M&M and Tata & Sons" and items[0]["link"] == "https://a.b/c?x=1&y=2"

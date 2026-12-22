@@ -64,8 +64,15 @@ def flags(state: dict) -> tuple[list[str], list[str]]:
 def the_call(state: dict) -> list[str]:
     ex, ind = state.get("expect", {}), state.get("india", {})
     out = []
+    fr = state.get("fresh", {})
+    if fr.get("sessions_missing"):
+        out.append(f"**Data is {fr['sessions_missing']} session(s) old** (last stored close {fr['last_close']}): the range, "
+                   "levels, breadth and setups below describe that day, not today. Log in to Kite and run again.")
     g = ex.get("gap")
-    if g:
+    if g and g.get("pending"):
+        out.append(f"**Open:** no US session has closed since the last Indian session ({g['since']}), so there is no "
+                   "model estimate yet. Run again before 9:15, ideally with GIFT Nifty (`eqdesk outlook --gift LEVEL`).")
+    elif g:
         if g["source"] == "GIFT Nifty":
             s = f"**Open:** GIFT Nifty {g['gift']:,.0f} points to a gap of {f(g['pct'], 2)} (≈ {pts(g.get('points'))} points)."
         else:

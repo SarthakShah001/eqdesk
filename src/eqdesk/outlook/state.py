@@ -414,11 +414,13 @@ def expectations(state: dict, research: dict, gift: float | None) -> dict:
     close = india.get("close")
     if gift and close:
         out["gap"] = {"pct": studies.pct(gift, close), "source": "GIFT Nifty", "gift": gift}
+    elif model and glob.get("us_move") is not None and glob.get("us_sessions", 0) == 0:
+        out["gap"] = {"pending": True, "since": state.get("fresh", {}).get("expected")}
     elif model and glob.get("us_move") is not None:
         g = model["a"] + model["b"] * glob["us_move"]
         out["gap"] = {"pct": g, "source": "model", "sd": model["resid_sd"], "slope": model["b"], "us_move": glob["us_move"],
                       "us_sessions": glob.get("us_sessions")}
-    if out.get("gap") is not None:
+    if out.get("gap") is not None and not out["gap"].get("pending"):
         b = studies.gap_bucket(out["gap"]["pct"])
         out["gap"]["bucket"] = b
         out["gap"]["after_open"] = (research.get("gap_behaviour") or {}).get(b)
@@ -472,7 +474,9 @@ def build(conn: sqlite3.Connection, cfg: Config, now: datetime | None = None, ki
     state: dict = {"run_at": now.isoformat(), "kind": kind or auto_kind, "session": session.isoformat(),
                    "fresh": freshness(conn, session, holidays), "has_research": bool(research)}
     state["india"] = india_block(conn)
-    state["global"] = global_block(conn, state["india"].get("date", session.isoformat()))
+    # the US move that matters is the one since the last Indian session that should exist,
+    # even when our stored history is behind (stale data must not inflate the expected gap)
+    state["global"] = global_block(conn, state["fresh"]["expected"])
     state["breadth"] = breadth_block(conn, symbols)
     state["flows"] = flows_block(conn)
     state["events"] = events_block(conn, cfg, session, now, holidays)
