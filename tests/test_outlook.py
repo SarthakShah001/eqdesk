@@ -264,3 +264,18 @@ def test_news_block_rechecks_stored_matches_and_drops_tips(conn, cfg):
     assert [(x["title"], x["symbols"]) for x in nb["stocks"]] == [("HDFC Bank shares slip as sellers dominate", "HDFCBANK")]
     items = rss.parse("x", b"<rss><channel><item><title>M&amp;amp;M rallies</title><link>https://a.b</link></item></channel></rss>")
     assert items[0]["title"] == "M&M rallies"
+
+
+def test_gap_scorecard_by_source(conn):
+    for rid, src, pred in ((1, "model", 0.3), (2, "GIFT Nifty", 0.5)):
+        sess = "2026-12-23" if rid == 1 else "2026-12-24"
+        conn.execute("INSERT INTO outlook_runs (id, run_at, session, kind, state) VALUES (?,?,?,?, '{}')",
+                     (rid, f"{sess}T08:40", sess, "premarket"))
+        conn.execute("INSERT INTO outlook_calls (run_id, call, session, predicted) VALUES (?,?,?,?)",
+                     (rid, "gap", sess, json.dumps({"pct": pred, "source": src})))
+    prices.store_candles(conn, "NIFTY 50", [{"date": "2026-12-22", "close": 100.0},
+                                            {"date": "2026-12-23", "open": 100.5, "high": 101, "low": 100, "close": 100.8},
+                                            {"date": "2026-12-24", "open": 101.3, "high": 102, "low": 101, "close": 101.5}])
+    calls.score(conn)
+    g = calls.scorecard(conn)["gap"]
+    assert set(g["by_source"]) == {"model", "GIFT Nifty"} and g["n"] == 2

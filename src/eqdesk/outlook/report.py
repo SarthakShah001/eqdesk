@@ -258,11 +258,13 @@ def render(state: dict, card: dict | None = None, narrative: list[str] | None = 
     rg = state.get("regime", [])
     if rg:
         L += ["## What history says about today's state", "",
-              "| Dimension | Today | Days like it | Next 5 sessions avg | Next 20 avg | Next 20 up | Normally up | Next 20 sd |",
+              "| Dimension | Today | Days like it (≈ independent 20-day windows) | Next 5 sessions avg | Next 20 avg | Next 20 up | "
+              "Normally up | Next 20 sd |",
               "|---|---|---:|---:|---:|---:|---:|---:|"]
         for r in rg:
             if r.get("n"):
-                L.append(f"| {r['label']} | {r['state']}{' **★**' if r.get('notable') else ''} | {r['n']:,} | {f(r['next5'], 2)} | "
+                L.append(f"| {r['label']} | {r['state']}{' **★**' if r.get('notable') else ''} | {r['n']:,} (≈{r['n'] // 20}) | "
+                         f"{f(r['next5'], 2)} | "
                          f"{f(r['next20'], 2)} | {r['up20']:.0f}% | {r['base_up20']:.0f}% | {f(r['sd20'], 2, False)} |")
             else:
                 L.append(f"| {r['label']} | {r['state']} | – | – | – | – | – | – |")
@@ -313,7 +315,9 @@ def render(state: dict, card: dict | None = None, narrative: list[str] | None = 
         if card.get("gap"):
             g = card["gap"]
             L.append(f"- Opening gap: direction right on {f(g['right'], 0, False)} of {g['called']} called gaps; "
-                     f"average miss {g['mae']:.2f} points of %.")
+                     f"average miss {g['mae']:.2f} points of %"
+                     + ("; by source: " + ", ".join(f"{k} {v['mae']:.2f} ({v['n']})" for k, v in g["by_source"].items())
+                        if len(g.get("by_source") or {}) > 1 else "") + ".")
         if card.get("range"):
             r = card["range"]
             L.append(f"- Range: average miss {r['mae']:.2f}% ({'too wide' if r['bias'] < 0 else 'too narrow'} by {abs(r['bias']):.2f} on average).")

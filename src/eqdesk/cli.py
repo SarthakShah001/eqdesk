@@ -472,7 +472,15 @@ def cmd_outlook(cfg: Config, args) -> int:
             data_run.step_adjust(conn, cfg, gaps)
             step_futures(conn, cfg, kite, gaps)
     kind = "evening" if args.evening else "premarket" if args.premarket else None
-    path, st, md = outlook_run.run(conn, cfg, kind=kind, gift=args.gift, sync=not args.no_sync, kite=kite,
+    gift = args.gift
+    if gift is None and kind != "evening" and not args.notify and sys.stdin.isatty():
+        # by hand before the open: GIFT Nifty carries more than any model, so ask for it
+        ans = input("GIFT Nifty level now (Enter to skip): ").strip().replace(",", "")
+        try:
+            gift = float(ans) if ans else None
+        except ValueError:
+            print("not a number; using the model")
+    path, st, md = outlook_run.run(conn, cfg, kind=kind, gift=gift, sync=not args.no_sync, kite=kite,
                                    symbols_for_news=market_symbols(conn), narrative=args.ai, gaps=gaps)
     print(md)
     print(f"written to {path}")

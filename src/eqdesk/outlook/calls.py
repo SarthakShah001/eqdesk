@@ -133,6 +133,12 @@ def scorecard(conn: sqlite3.Connection, last_n_sessions: int = 60) -> dict:
         out["gap"] = {"n": len(gaps), "called": len(called),
                       "right": sum(1 for g in called if g["right"]) / len(called) * 100 if called else None,
                       "mae": statistics.mean(abs(g["error"]) for g in gaps)}
+        by_src: dict[str, list] = {}
+        for (s_, c), r in best.items():
+            if c == "gap":
+                by_src.setdefault(json.loads(r["predicted"]).get("source", "model"), []).append(json.loads(r["actual"]))
+        out["gap"]["by_source"] = {k: {"n": len(v), "mae": statistics.mean(abs(g["error"]) for g in v)}
+                                   for k, v in by_src.items()}
     rng = [json.loads(r["actual"]) for (s, c), r in best.items() if c == "range"]
     if rng:
         out["range"] = {"n": len(rng), "mae": statistics.mean(abs(x["error"]) for x in rng),
