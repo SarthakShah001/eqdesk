@@ -77,7 +77,7 @@ def test_gift_overrides_model_and_stale_warning(conn, cfg, market):
     later = _now_after(days) + timedelta(days=7)
     st = ost.build(conn, cfg, now=later, gift=None)
     assert st["fresh"]["sessions_missing"] >= 4
-    assert "Stale data" in report.render(st)
+    assert "session(s) old" in report.render(st)
     close = st["india"]["close"]
     st2 = ost.build(conn, cfg, now=_now_after(days), gift=close * 1.005)
     assert st2["expect"]["gap"]["source"] == "GIFT Nifty" and abs(st2["expect"]["gap"]["pct"] - 0.5) < 1e-6
@@ -242,3 +242,25 @@ def test_straddle_calls_scored_at_expiry(conn):
     assert abs(card["straddle"]["ratio"] - 0.7) < 1e-9
     assert "Option-implied 1-sd moves" in report.render({"session": "2026-12-23", "kind": "evening",
                                                           "run_at": "2026-12-22T19:00"}, card)
+
+
+def test_news_block_rechecks_stored_matches_and_drops_tips(conn, cfg):
+    from datetime import datetime as _dt
+
+    from eqdesk import universe as uv
+    from eqdesk.config import IST
+    from eqdesk.sources import rss
+
+    now = _dt(2026, 12, 22, 20, 0, tzinfo=IST)
+    uv.upsert_security(conn, "BIRLACORPN", name="BIRLA CORPORATION LTD")
+    uv.upsert_security(conn, "HDFCBANK", name="HDFC BANK LTD")
+    cfg.settings["news"]["feeds"] = []
+    for i, t, sym in (("a", "Aditya Birla Group completes acquisition", "BIRLACORPN"),
+                      ("b", "HDFC Bank shares slip as sellers dominate", "HDFCBANK"),
+                      ("c", "Market Trading Guide: Cyient, BEML among 4 stocks to buy on Wednesday", "BEML")):
+        conn.execute("INSERT INTO news_items (id, feed, title, link, published_at, symbols, fetched_at) VALUES (?,?,?,?,?,?,?)",
+                     (i, "BusinessLine", t, "https://e.x/" + i, "2026-12-22T15:00:00+05:30", sym, now.isoformat()))
+    nb = ost.news_block(conn, cfg, now)
+    assert [(x["title"], x["symbols"]) for x in nb["stocks"]] == [("HDFC Bank shares slip as sellers dominate", "HDFCBANK")]
+    items = rss.parse("x", b"<rss><channel><item><title>M&amp;amp;M rallies</title><link>https://a.b</link></item></channel></rss>")
+    assert items[0]["title"] == "M&M rallies"

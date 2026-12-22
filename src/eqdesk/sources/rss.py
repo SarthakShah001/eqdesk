@@ -61,8 +61,11 @@ def parse(feed_name: str, xml: bytes) -> list[dict]:
             "link": link_el.get("href") if link_el is not None else None,
             "published_at": _when(it.findtext(ATOM + "updated") or it.findtext(ATOM + "published")),
         })
+    import html as _html
+
     out = []
     for i in items:
+        i["title"] = _html.unescape(_html.unescape(i["title"]))     # feeds double-escape (&amp;amp;)
         if not i["title"]:
             continue
         key = hashlib.sha1(f"{feed_name}|{i['link'] or i['title']}".encode()).hexdigest()[:20]

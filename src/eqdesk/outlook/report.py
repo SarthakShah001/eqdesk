@@ -133,10 +133,7 @@ def render(state: dict, card: dict | None = None, narrative: list[str] | None = 
     L = [f"# Outlook for {sess:%A %d %B %Y}", "",
          f"_{kind.capitalize()} run, {state['run_at'][:16].replace('T', ' ')} IST. Numbers from code; expectations from "
          "studies on our own history (`eqdesk research`). Not advice._", ""]
-    fr = state.get("fresh", {})
-    if fr.get("sessions_missing"):
-        L += [f"> **Stale data:** the stored Nifty history ends {fr['last_close']}, {fr['sessions_missing']} session(s) "
-              f"short of {fr['expected']}. Log in to Kite (`eqdesk login`) and sync before trusting the levels and screens.", ""]
+
     if not state.get("has_research"):
         L += ["> No research results yet: run `eqdesk research` once (about 5 minutes) for the expectations below.", ""]
     L += ["## The call", ""] + [f"- {x}" for x in (narrative or the_call(state))] + [""]

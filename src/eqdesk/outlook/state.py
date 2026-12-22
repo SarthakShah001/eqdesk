@@ -275,8 +275,9 @@ def events_block(conn, cfg: Config, session: date, now: datetime, holidays: set[
 
 
 JUNK_HEADLINES = [r"option premium", r"\boi\s*&\s*price", r"share price today", r"stock price (today|live)",
-                  r"live updates?", r"live blog", r"top (gainers|losers)", r"\bstocks to (buy|watch)\b.*(today|tomorrow)",
-                  r"price target", r"\bhindi\b", r"\bquiz\b"]
+                  r"live updates?", r"live blog", r"top (gainers|losers)", r"\bstocks? to (buy|watch|sell)\b",
+                  r"stock picks?", r"trading guide", r"price target", r"target price", r"\bbuy or sell\b",
+                  r"multibagger", r"\bhindi\b", r"\bquiz\b"]
 
 
 def news_block(conn, cfg: Config, now: datetime, hours: int = 20, per_topic: int = 5) -> dict:
@@ -285,11 +286,16 @@ def news_block(conn, cfg: Config, now: datetime, hours: int = 20, per_topic: int
 
     from ..desk.news import headline_text
 
+    from ..desk import news as nw
+
     pats = [_re.compile(p, _re.I) for p in (cfg.get("news.exclude_patterns") or JUNK_HEADLINES)]
     topics = {f.get("name"): f.get("topic") for f in (cfg.get("news.feeds", []) or []) if f.get("topic")}
     since = (now - timedelta(hours=hours)).isoformat()
     rows = conn.execute("SELECT feed, title, link, published_at, symbols FROM news_items WHERE published_at >= ? "
                         "ORDER BY published_at DESC", (since,)).fetchall()
+    # stock matches made when a headline arrived are re-checked with today's matcher (it gets stricter)
+    syms = sorted({x for r in rows if r["symbols"] for x in r["symbols"].split(",")})
+    spats = nw._patterns(conn, syms) if syms else {}
     seen, out = set(), {"stocks": [], "macro": [], "global": [], "market": []}
     for r in rows:
         title = headline_text(r["title"], r["feed"])
@@ -299,11 +305,13 @@ def news_block(conn, cfg: Config, now: datetime, hours: int = 20, per_topic: int
         if key in seen:
             continue
         seen.add(key)
-        item = {"title": title, "link": r["link"], "at": r["published_at"][:16], "feed": r["feed"], "symbols": r["symbols"]}
+        matched = nw.match({k: spats[k] for k in (r["symbols"] or "").split(",") if k in spats}, title) if r["symbols"] else []
+        item = {"title": title, "link": r["link"], "at": r["published_at"][:16], "feed": r["feed"],
+                "symbols": ",".join(matched) or None}
         t = topics.get(r["feed"])
         if t in out and len(out[t]) < per_topic:
             out[t].append(item)
-        elif r["symbols"] and len(out["stocks"]) < 8:
+        elif item["symbols"] and len(out["stocks"]) < 8:
             out["stocks"].append(item)
     return out
 
