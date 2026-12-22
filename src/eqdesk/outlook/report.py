@@ -67,7 +67,8 @@ def the_call(state: dict) -> list[str]:
     fr = state.get("fresh", {})
     if fr.get("sessions_missing"):
         out.append(f"**Data is {fr['sessions_missing']} session(s) old** (last stored close {fr['last_close']}): the range, "
-                   "levels, breadth and setups below describe that day, not today. Log in to Kite and run again.")
+                   "levels, breadth and setups below describe that day, not today, and no calls are logged for the "
+                   "scorecard. Log in to Kite and run again.")
     g = ex.get("gap")
     if g and g.get("pending"):
         out.append(f"**Open:** no US session has closed since the last Indian session ({g['since']}), so there is no "

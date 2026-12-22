@@ -42,11 +42,7 @@ CAL_COUNTRIES = {"USD", "CNY", "JPY", "EUR", "GBP", "INR"}
 # ------------------------------------------------------------------ sessions
 
 
-def next_session(d: date, holidays: set[str]) -> date:
-    d += timedelta(days=1)
-    while d.weekday() >= 5 or d.isoformat() in holidays:
-        d += timedelta(days=1)
-    return d
+from ..sessions import next_session  # noqa: E402  (re-exported: used by tests and callers)
 
 
 def target(now: datetime, holidays: set[str]) -> tuple[date, str]:
@@ -460,7 +456,9 @@ def freshness(conn, session: date, holidays: set[str]) -> dict:
 def build(conn: sqlite3.Connection, cfg: Config, now: datetime | None = None, kind: str | None = None,
           gift: float | None = None, kite=None) -> dict:
     now = now or now_ist()
-    holidays = set(cfg.market_holidays or [])
+    from .. import sessions
+
+    holidays = sessions.holidays(conn, cfg)
     session, auto_kind = target(now, holidays)
     research = studies.load_results(conn)
     from ..quant import grades as gr
@@ -472,7 +470,8 @@ def build(conn: sqlite3.Connection, cfg: Config, now: datetime | None = None, ki
     _, gtable = gr.latest_table(conn)
     grades = {s: {f: r["score"] for f, r in facs.items()} for s, facs in gtable.items()}
     state: dict = {"run_at": now.isoformat(), "kind": kind or auto_kind, "session": session.isoformat(),
-                   "fresh": freshness(conn, session, holidays), "has_research": bool(research)}
+                   "fresh": freshness(conn, session, holidays), "has_research": bool(research),
+                   "holiday_warning": sessions.coverage_warning(cfg, now.date())}
     state["india"] = india_block(conn)
     # the US move that matters is the one since the last Indian session that should exist,
     # even when our stored history is behind (stale data must not inflate the expected gap)

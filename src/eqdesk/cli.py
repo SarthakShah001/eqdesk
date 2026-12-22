@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import logging
 import shutil
 import sys
@@ -475,6 +476,30 @@ def cmd_outlook(cfg: Config, args) -> int:
                                    symbols_for_news=market_symbols(conn), narrative=args.ai, gaps=gaps)
     print(md)
     print(f"written to {path}")
+    if args.notify:
+        from . import schedule
+        from .outlook import report as rep
+
+        fr = st.get("fresh", {})
+        if fr.get("sessions_missing"):
+            msg = f"Data is {fr['sessions_missing']} session(s) old: log in to Kite (eqdesk login) and run again."
+        else:
+            first = rep.the_call(st)
+            msg = re.sub(r"\*\*", "", first[0]) if first else "Outlook written."
+        schedule.notify(f"eqdesk outlook for {st['session']}", msg)
+    return 0
+
+
+def cmd_schedule(cfg: Config, args) -> int:
+    from . import schedule
+
+    if args.action == "install":
+        for p in schedule.install(cfg):
+            print(f"installed {p}")
+    elif args.action == "remove":
+        for p in schedule.remove(cfg):
+            print(f"removed {p}")
+    print(schedule.show(cfg))
     return 0
 
 
@@ -743,6 +768,9 @@ def main(argv: list[str] | None = None) -> int:
     op.add_argument("--gift", type=float, help="GIFT Nifty level, if you have it: replaces the model's expected open")
     op.add_argument("--no-sync", action="store_true", help="use stored data only")
     op.add_argument("--ai", action="store_true", help="add the AI write-up (needs llm.enabled; costs money)")
+    op.add_argument("--notify", action="store_true", help="show a macOS notification with the call")
+    scp = sub.add_parser("schedule", help="run the outlook and research on a schedule (macOS launchd)")
+    scp.add_argument("action", choices=["show", "install", "remove"], nargs="?", default="show")
     rp = sub.add_parser("research", help="recompute the outlook's studies on our history (writes reports/research.md)")
     rp.add_argument("--quick", action="store_true", help="skip the stock-setup backtest (the slow part)")
     stp = sub.add_parser("study", help="event study: price reaction to every kind of filing (writes reports/event_study.md)")
@@ -764,7 +792,7 @@ def main(argv: list[str] | None = None) -> int:
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
         "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
-        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research, "outlook": cmd_outlook,
+        "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research, "outlook": cmd_outlook, "schedule": cmd_schedule,
     }[args.cmd]
     if args.cmd == "universe" and args.action == "import" and not (args.list and args.file):
         p.error("universe import needs a list name and a CSV file")

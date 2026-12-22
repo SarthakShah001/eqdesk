@@ -23,6 +23,8 @@ def run(conn: sqlite3.Connection, cfg: Config, kind: str | None = None, gift: fl
         gaps.update({f"news:{k}": v for k, v in news.sync_news(conn, cfg, symbols_for_news or []).items()})
     calls.score(conn)
     st = state_mod.build(conn, cfg, now=now, kind=kind, gift=gift, kite=kite)
+    if st.get("holiday_warning"):
+        gaps["holidays"] = st["holiday_warning"]
     st["gaps"] = gaps
     text_call = None
     if narrative:
@@ -40,5 +42,7 @@ def run(conn: sqlite3.Connection, cfg: Config, kind: str | None = None, gift: fl
     (out_dir / "latest.md").write_text(md, encoding="utf-8")
     cur = conn.execute("INSERT INTO outlook_runs (run_at, session, kind, state, report_path) VALUES (?,?,?,?,?)",
                        ((now or now_ist()).isoformat(), st["session"], st["kind"], json.dumps(st, default=str), str(path)))
-    calls.record(conn, cur.lastrowid, st)
+    # calls on stale data would score yesterday's state against today's market: log none
+    if not st.get("fresh", {}).get("sessions_missing"):
+        calls.record(conn, cur.lastrowid, st)
     return path, st, md
