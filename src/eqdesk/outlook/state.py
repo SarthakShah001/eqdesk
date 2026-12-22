@@ -274,23 +274,36 @@ def events_block(conn, cfg: Config, session: date, now: datetime, holidays: set[
             "pre_holiday": studies.is_pre_holiday(session, nxt), "weekday": session.strftime("%A")}
 
 
-def news_block(conn, cfg: Config, now: datetime, hours: int = 20, per_topic: int = 8) -> dict:
+JUNK_HEADLINES = [r"option premium", r"\boi\s*&\s*price", r"share price today", r"stock price (today|live)",
+                  r"live updates?", r"live blog", r"top (gainers|losers)", r"\bstocks to (buy|watch)\b.*(today|tomorrow)",
+                  r"price target", r"\bhindi\b", r"\bquiz\b"]
+
+
+def news_block(conn, cfg: Config, now: datetime, hours: int = 20, per_topic: int = 5) -> dict:
+    """Headlines by topic, without SEO quote pages and live blogs, one per story (first words, publisher dropped)."""
+    import re as _re
+
+    from ..desk.news import headline_text
+
+    pats = [_re.compile(p, _re.I) for p in (cfg.get("news.exclude_patterns") or JUNK_HEADLINES)]
     topics = {f.get("name"): f.get("topic") for f in (cfg.get("news.feeds", []) or []) if f.get("topic")}
     since = (now - timedelta(hours=hours)).isoformat()
     rows = conn.execute("SELECT feed, title, link, published_at, symbols FROM news_items WHERE published_at >= ? "
                         "ORDER BY published_at DESC", (since,)).fetchall()
     seen, out = set(), {"stocks": [], "macro": [], "global": [], "market": []}
     for r in rows:
-        key = r["title"].lower()[:70]
+        title = headline_text(r["title"], r["feed"])
+        if any(p.search(title) for p in pats):
+            continue
+        key = _re.sub(r"[^a-z0-9 ]", "", title.lower())[:50]
         if key in seen:
             continue
         seen.add(key)
-        item = {"title": r["title"], "link": r["link"], "at": r["published_at"][:16], "feed": r["feed"],
-                "symbols": r["symbols"]}
+        item = {"title": title, "link": r["link"], "at": r["published_at"][:16], "feed": r["feed"], "symbols": r["symbols"]}
         t = topics.get(r["feed"])
         if t in out and len(out[t]) < per_topic:
             out[t].append(item)
-        elif r["symbols"] and len(out["stocks"]) < 12:
+        elif r["symbols"] and len(out["stocks"]) < 8:
             out["stocks"].append(item)
     return out
 

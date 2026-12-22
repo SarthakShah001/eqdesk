@@ -41,6 +41,8 @@ SCHEMA = {
 }
 
 _NUM = re.compile(r"(?<![\w.])[-+]?\d[\d,]*(?:\.\d+)?")
+_re_unit = re.compile(r"\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|sessions?|days?|weeks?|months?|years?|"
+                      r"quarters?|stocks?|setups?|cases|of\b|to\b|-|–|and\b)")
 
 
 def compact(state: dict) -> dict:
@@ -76,9 +78,12 @@ def unsupported_numbers(text: str, source: dict) -> list[str]:
     """Numbers in `text` that no number in `source` supports (within rounding, either sign)."""
     have = [abs(x) for x in _numbers(source)]
     bad = []
-    for m in _NUM.findall(text):
+    for mt in _NUM.finditer(text):
+        m = mt.group(0)
         v = abs(float(m.replace(",", "")))
-        if v <= 31 and float(v).is_integer():          # day numbers, counts of a few
+        after = text[mt.end():mt.end() + 14].lower()
+        # a small whole number is let through only as a date or a count ("23 December", "5 sessions"), not as a level
+        if v <= 31 and float(v).is_integer() and _re_unit.match(after):
             continue
         if 1990 <= v <= 2100 and float(v).is_integer():  # years
             continue

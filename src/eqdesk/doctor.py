@@ -32,8 +32,9 @@ class Result:
 
 
 class Doctor:
-    def __init__(self, cfg: Config, kite=None, bse=None, http_head: Callable[[str], int] | None = None):
+    def __init__(self, cfg: Config, kite=None, bse=None, http_head: Callable[[str], int] | None = None, opener=None):
         self.cfg = cfg
+        self.opener = opener or urllib.request.urlopen
         self.kite = kite
         self.bse = bse
         self.http_head = http_head or _head
@@ -84,7 +85,54 @@ class Doctor:
         self.check("bse: results snapshot", self._bse_snapshot, "bse")
         self.check("prices: split/bonus adjustment in stored candles", self._adjustments)
         self.check("fred: release dates", self._fred)
+        self.check("calendar: NSE holidays for the coming year", self._holidays)
+        self.check("outlook: Cboe daily files", self._cboe)
+        self.check("outlook: US Treasury yields", self._treasury)
+        self.check("outlook: NSDL FPI report", self._nsdl)
+        self.check("outlook: world economic calendar", self._world_calendar)
         return self.results
+
+    # ------------------------------------------------------------ outlook sources
+
+    def _holidays(self):
+        from . import sessions
+
+        w = sessions.coverage_warning(self.cfg, now_ist().date())
+        return ("WARN", w) if w else ("PASS", f"{len(self.cfg.market_holidays)} configured")
+
+    def _cboe(self):
+        from .sources import globaldata as gd
+
+        rows = gd.parse_cboe(gd.get_text(gd.CBOE_URL.format(name="SPX"), self.opener))
+        age = (now_ist().date() - datetime.fromisoformat(rows[-1][0]).date()).days
+        return ("PASS" if age <= 5 else "WARN", f"S&P 500 {rows[-1][1]:,.2f} on {rows[-1][0]} ({len(rows):,} days)")
+
+    def _treasury(self):
+        from .sources import globaldata as gd
+
+        y = now_ist().year
+        rows = gd.parse_treasury(gd.get_text(gd.TREASURY_URL.format(year=y), self.opener))
+        ten = [r for r in rows if r[1] == "10Y"]
+        if not ten:
+            return "FAIL", "no 10-year yields parsed: the Treasury file layout may have changed"
+        last = max(ten)
+        return "PASS", f"10-year {last[2]}% on {last[0]}"
+
+    def _nsdl(self):
+        from .sources import globaldata as gd
+
+        rep = gd.parse_nsdl(gd.get_text(gd.NSDL_URL, self.opener))
+        eq = next((r for r in rep["flows"] if r[0] == "Equity" and r[1] == "Sub-total"), None)
+        if not rep["date"] or not eq:
+            return "FAIL", "no equity rows parsed: the NSDL page layout may have changed"
+        return "PASS", f"{rep['date']}: FPI equity net {eq[4]:,.0f} cr; {len(rep['derivatives'])} derivative rows"
+
+    def _world_calendar(self):
+        from .sources import globaldata as gd
+
+        ev = gd.parse_calendar(gd.get_text(gd.CALENDAR_URL, self.opener))
+        high = sum(1 for e in ev if e["impact"] == "High")
+        return ("PASS" if ev else "WARN"), f"{len(ev)} events this week, {high} high-impact (forecasts only, no actuals)"
 
     # ------------------------------------------------------------ kite
 

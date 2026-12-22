@@ -58,3 +58,16 @@ def test_fred_with_key_and_failures(conn, cfg):
     assert st["cboe"].startswith("failed") and "OVX" in st["cboe"]
     assert macro.series(conn, "CBOE:SPX")                                     # the rest still stored
     assert macro.sync_fpi(conn, FakeOpener(fail=("nsdl",))).startswith("failed")
+
+
+def test_doctor_checks_outlook_sources(cfg):
+    from eqdesk import doctor
+
+    res = {r.name: r for r in doctor.Doctor(cfg, opener=FakeOpener()).run()}
+    assert res["outlook: NSDL FPI report"].status == "PASS" and "-8,097" in res["outlook: NSDL FPI report"].detail
+    assert res["outlook: US Treasury yields"].status == "PASS" and "5.02%" in res["outlook: US Treasury yields"].detail
+    assert res["outlook: world economic calendar"].status == "PASS"
+    assert res["outlook: Cboe daily files"].status in ("PASS", "WARN")
+    assert res["calendar: NSE holidays for the coming year"].status in ("PASS", "WARN")
+    broken = {r.name: r for r in doctor.Doctor(cfg, opener=FakeOpener(fail=("nsdl",))).run()}
+    assert broken["outlook: NSDL FPI report"].status == "FAIL"

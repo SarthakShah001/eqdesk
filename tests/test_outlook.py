@@ -181,3 +181,28 @@ def test_lean_counts_only_tested_evidence():
     assert cautions == [] and supports == []                  # neither reading has a tested record
     call = " ".join(report.the_call(st))
     assert "Context, not evidence" in call and "risk appetite" in call and "flows mostly follow prices" in call
+
+
+def test_ai_guard_rejects_small_unsupported_levels():
+    from eqdesk.outlook import narrative
+
+    data = {"india": {"close": 25446.3, "d1": -0.45}}
+    assert narrative.unsupported_numbers("The Nifty closed at 25,446 on 22 December, down 0.45% in 5 sessions.", data) == []
+    assert narrative.unsupported_numbers("Expect a fall of 25% tomorrow.", data) == ["25"]
+
+
+def test_news_block_drops_junk_and_repeats(conn, cfg):
+    from datetime import datetime as _dt
+
+    from eqdesk.config import IST
+
+    now = _dt(2026, 12, 22, 20, 0, tzinfo=IST)
+    cfg.settings["news"]["feeds"] = [{"name": "News: Indian market", "url": "x", "topic": "market"}]
+    rows = [("a", "Sensex falls 446 points as oil rises - Mint"), ("b", "Sensex falls 446 points as oil rises - ET"),
+            ("c", "Nifty 19750 CE 22 DEC 2026: Option Premium, OI & Price - Kotak Neo"),
+            ("d", "Top Gainers and Losers today - Upstox")]
+    for i, t in rows:
+        conn.execute("INSERT INTO news_items (id, feed, title, link, published_at, symbols, fetched_at) VALUES (?,?,?,?,?,?,?)",
+                     (i, "News: Indian market", t, "https://e.x/" + i, "2026-12-22T15:00:00+05:30", None, now.isoformat()))
+    nb = ost.news_block(conn, cfg, now)
+    assert [x["title"] for x in nb["market"]] == ["Sensex falls 446 points as oil rises"]
