@@ -102,9 +102,16 @@ are rich (inside about 68% of the time if fairly priced).
 
 ## Daily routine
 
-`eqdesk schedule install` (macOS) runs it for you: at 18:15 on weekdays `eqdesk daily` then the
-evening outlook, at 8:40 the pre-market outlook, on Saturdays the research; each outlook ends with a
-notification showing the call, or a reminder to log in to Kite. You still log in once a day (Kite's
+`eqdesk schedule install` (macOS) runs it for you:
+
+| When | Job |
+|---|---|
+| Weekdays 8:40 | pre-market outlook (notification with the call) |
+| Weekdays 15:00 | reminder to log in to Kite, only if you haven't (skips holidays) |
+| Weekdays 18:15 | `eqdesk daily` (prices, results, filings, announcements, futures, grades, brief), then the evening outlook |
+| Saturdays 10:00 | research, event study, source health check (notifies if a source breaks), database backup (newest 4 kept) |
+
+Logs go to `data/logs/`. You still log in once a day (Kite's
 TOTP can't be automated); a run on stale prices writes the brief but logs no calls. By hand:
 
 1. Evening, after the close: `eqdesk login` (once a day), then `eqdesk outlook`.

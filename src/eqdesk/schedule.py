@@ -24,7 +24,9 @@ JOBS = {
     # (prices, results, filings, grades, the brief), then the rest.
     "outlook-evening": (["daily+", "outlook", "--evening", "--notify"], [1, 2, 3, 4, 5], 18, 15),
     "outlook-premarket": (["outlook", "--premarket", "--notify"], [1, 2, 3, 4, 5], 8, 40),
-    "research": (["research"], [6], 10, 0),
+    "kite-reminder": (["remind"], [1, 2, 3, 4, 5], 15, 0),
+    # Saturday: the week's research, event study and source health check, then a database backup
+    "weekly": (["chain", "research", "|", "study", "|", "doctor --notify", "|", "backup"], [6], 10, 0),
 }
 
 
@@ -33,7 +35,21 @@ def _eqdesk_bin() -> str:
 
 
 def _program(args: list[str]) -> list[str]:
-    """`daily+` chains `eqdesk daily` before the job (it runs even if daily reports gaps)."""
+    """`daily+` chains `eqdesk daily` before the job (it runs even if daily reports gaps); `chain` runs
+    several eqdesk commands separated by "|", each even if the one before failed."""
+    if args and args[0] == "chain":
+        import shlex
+
+        b = shlex.quote(_eqdesk_bin())
+        cmds, cur = [], []
+        for a in args[1:] + ["|"]:
+            if a == "|":
+                if cur:
+                    cmds.append(f"{b} " + " ".join(cur))
+                cur = []
+            else:
+                cur.extend(a.split())
+        return ["/bin/sh", "-c", "; ".join(cmds)]
     if args and args[0] == "daily+":
         import shlex
 
@@ -66,13 +82,18 @@ def show(cfg: Config) -> str:
     for name, (args, wd, h, m) in JOBS.items():
         when = ",".join(days[d] for d in wd)
         state = "installed" if _agent_path(name).exists() else "not installed"
-        cmd = ("eqdesk daily; eqdesk " + " ".join(args[1:])) if args[0] == "daily+" else "eqdesk " + " ".join(args)
+        if args[0] == "daily+":
+            cmd = "eqdesk daily; eqdesk " + " ".join(args[1:])
+        elif args[0] == "chain":
+            cmd = "; ".join("eqdesk " + c.strip() for c in " ".join(args[1:]).split("|"))
+        else:
+            cmd = "eqdesk " + " ".join(args)
         lines.append(f"{name:<18} {when:<20} {h:02d}:{m:02d}  {cmd}  ({state})")
     if sys.platform != "darwin":
         lines.append("\nNot macOS: add these to your crontab instead (crontab -e):")
         for name, (args, wd, h, m) in JOBS.items():
             cron_days = ",".join(str(d % 7) for d in wd)
-            prog = " ".join(_program(args)) if args[0] != "daily+" else f"{_eqdesk_bin()} daily; {_eqdesk_bin()} " + " ".join(args[1:])
+            prog = _program(args)[-1] if args[0] in ("daily+", "chain") else " ".join(_program(args))
             lines.append(f"{m} {h} * * {cron_days} cd {cfg.root} && {prog} >> {cfg.data_dir}/logs/{name}.log 2>&1")
     return "\n".join(lines)
 

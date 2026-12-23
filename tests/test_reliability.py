@@ -75,3 +75,17 @@ def test_committed_macro_calendar(cfg):
     assert {"rbi_policy", "fomc", "gdp_in", "budget"} <= kinds
     budget = next(e for e in evs if e["kind"] == "budget")
     assert budget["estimated"] == 1 and budget["event_time"] == "11:00"
+
+
+def test_weekly_chain_and_backup(cfg, conn):
+    from eqdesk import cli
+
+    wk = plistlib.loads(schedule.plist(cfg, "weekly", *schedule.JOBS["weekly"]))
+    sh = wk["ProgramArguments"][2]
+    assert wk["ProgramArguments"][:2] == ["/bin/sh", "-c"]
+    for part in (" research; ", " study; ", " doctor --notify; ", " backup"):
+        assert part in sh
+    assert "weekly" in schedule.show(cfg) and "eqdesk research; eqdesk study" in schedule.show(cfg)
+    assert cli.main(["backup", "--keep", "1"]) == 0
+    assert cli.main(["backup", "--keep", "1"]) == 0
+    assert len(list((cfg.data_dir / "backups").glob("eqdesk-*.db"))) == 1

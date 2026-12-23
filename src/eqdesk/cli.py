@@ -709,7 +709,53 @@ def cmd_doctor(cfg: Config, args) -> int:
     path = cfg.reports_dir / "doctor.md"
     path.write_text(text, encoding="utf-8")
     print(f"\nreport written to {path} (no keys or tokens in it; safe to share)")
+    fails = [r for r in results if r.status == "FAIL" and not r.name.startswith("kite:")]
+    if getattr(args, "notify", False) and fails:
+        from . import schedule
+
+        schedule.notify("eqdesk: a data source is failing",
+                        f"{len(fails)} check(s) failed, e.g. {fails[0].name}. See reports/doctor.md.")
     return 1 if any(r.status == "FAIL" for r in results) else 0
+
+
+def cmd_remind(cfg: Config, args) -> int:
+    """Notify if there is no Kite session today (the one daily step that needs you)."""
+    from . import schedule, sessions
+
+    if not sessions.is_session(now_ist().date(), sessions.holidays(db.connect(cfg.db_path), cfg)):
+        print("market holiday or weekend; nothing to do")
+        return 0
+    if kite_src.load_session(cfg):
+        print("Kite session valid; nothing to do")
+        return 0
+    msg = "Log in to Kite (eqdesk login) before 18:15 so tonight's run has today's prices."
+    print(msg)
+    schedule.notify("eqdesk: Kite login needed", msg)
+    return 0
+
+
+def cmd_backup(cfg: Config, args) -> int:
+    """A consistent copy of the database (SQLite's online backup), keeping the newest `keep`; trims big logs."""
+    import sqlite3 as _sq
+
+    dest_dir = cfg.data_dir / "backups"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"eqdesk-{now_ist():%Y%m%d-%H%M%S}.db"
+    src = _sq.connect(cfg.db_path)
+    out = _sq.connect(dest)
+    with out:
+        src.backup(out)
+    out.close()
+    src.close()
+    olds = sorted(dest_dir.glob("eqdesk-*.db"))
+    for p in olds[:-args.keep]:
+        p.unlink()
+    for log in (cfg.data_dir / "logs").glob("*.log") if (cfg.data_dir / "logs").exists() else []:
+        if log.stat().st_size > 5_000_000:           # keep the last ~1 MB of a log past 5 MB
+            tail = log.read_bytes()[-1_000_000:]
+            log.write_bytes(tail)
+    print(f"backup written to {dest} ({dest.stat().st_size / 1e6:.0f} MB); keeping the newest {args.keep}")
+    return 0
 
 
 def _print_gaps(gaps: dict[str, str]) -> None:
@@ -757,7 +803,11 @@ def main(argv: list[str] | None = None) -> int:
     fp.add_argument("--period", default="Q", choices=["Q", "FY", "TTM"])
     pp = sub.add_parser("pages", help="write stock pages (default: watchlist and holdings)")
     pp.add_argument("symbols", nargs="*")
-    sub.add_parser("doctor", help="check live data sources and write reports/doctor.md")
+    dp = sub.add_parser("doctor", help="check live data sources and write reports/doctor.md")
+    dp.add_argument("--notify", action="store_true", help="macOS notification if a data source fails")
+    sub.add_parser("remind", help="notify if you haven't logged in to Kite today")
+    bk = sub.add_parser("backup", help="copy the database to data/backups (keeps the newest few)")
+    bk.add_argument("--keep", type=int, default=4)
     sv = sub.add_parser("serve", help="open the desk in your browser (local only)")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--no-browser", action="store_true")
@@ -798,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
         "init": cmd_init, "login": cmd_login, "status": cmd_status, "sync": cmd_sync, "tag": cmd_tag,
         "implied-move": cmd_implied, "calendar": cmd_calendar, "brief": cmd_brief, "daily": cmd_daily,
         "usage": cmd_usage, "universe": cmd_universe, "import-fundamentals": cmd_import,
-        "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "pages": cmd_pages,
+        "fundamentals": cmd_fundamentals, "outcomes": cmd_outcomes, "doctor": cmd_doctor, "backup": cmd_backup, "remind": cmd_remind, "pages": cmd_pages,
         "portfolio": cmd_portfolio, "serve": cmd_serve, "import-tradebook": cmd_import_tradebook,
         "grades": cmd_grades, "backfill": cmd_backfill, "study": cmd_study, "research": cmd_research, "outlook": cmd_outlook, "schedule": cmd_schedule,
     }[args.cmd]
